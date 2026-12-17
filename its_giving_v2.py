@@ -9,7 +9,7 @@ Seven seconds of calibration; see README.md.
   python its_giving_v2.py --calibrate
   python its_giving_v2.py [--camera 1] [--no-vcam] [--size 640x480] [--no-flip]
 
-Keys:  q quit   d toggle HUD   c recalibrate   1-9 0 - = [ ] force-show a pose
+Keys:  q quit   d toggle HUD   c recalibrate   1-8 0 = ] force-show a pose
 """
 import argparse
 import json
@@ -32,35 +32,26 @@ from mediapipe.tasks.python import vision
 from reaction_assets import load_assets
 from reaction_keys import pose_for_key
 
-POSES = ["time_out", "heart", "cover_nose", "crashing_out", "dance", "nose_closed", "flirty", "hand_up",
-         "tongue_out", "open_mouth", "disgusted", "talking_to_wall", "suspicious", "spin"]
+POSES = ["time_out", "heart", "cover_nose", "crashing_out", "dance", "nose_closed", "flirty", "dont_know",
+         "open_mouth", "talking_to_wall", "spin"]
 
 FACE_SCALE = 2.0
 HOLD_FRAMES = 10
+PALM_FLAT = 0.8
 ARM = {
-    "spin": 15, "suspicious": 8, "talking_to_wall": 6, "dance": 6, "crashing_out": 4,
-    "open_mouth": 4, "tongue_out": 5, "disgusted": 5,
+    "spin": 15, "talking_to_wall": 6, "dance": 6, "crashing_out": 4, "dont_know": 4,
+    "open_mouth": 4,
 }
 
 Z = dict(
     jaw_open=6.0,
     scream_jaw=3.5,
-    tongue_jaw=3.5,
-    sneer=4.5,
-    disgust=14.0,
-    squint=4.0,
 )
-Z_CAP = 8.0
 FLOOR = dict(
     jaw_open=0.30,
     scream_jaw=0.18,
-    tongue_jaw=0.18,
-    sneer=0.06,
-    squint=0.18,
 )
 T = dict(
-    tongue=0.5,
-    head_turn=0.15,
     gesture=0.035,
 )
 
@@ -74,13 +65,8 @@ CALIB_VERSION = 1
 
 GENERIC_SIGMA = 0.035
 GENERIC_MEAN = {
-    "jawOpen": 0.08, "eyeSquintLeft": 0.10, "eyeSquintRight": 0.10,
-    "eyeBlinkLeft": 0.10, "eyeBlinkRight": 0.10, "noseSneerLeft": 0.03, "noseSneerRight": 0.03,
-    "browDownLeft": 0.06, "browDownRight": 0.06, "mouthFrownLeft": 0.05, "mouthFrownRight": 0.05,
-    "mouthUpperUpLeft": 0.05, "mouthUpperUpRight": 0.05,
+    "jawOpen": 0.08,
 }
-
-INNER_LIPS = [78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308, 415, 310, 311, 312, 13, 82, 81, 80, 191]
 
 MODELS = {
     "face_landmarker.task": "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
@@ -277,10 +263,6 @@ class Baseline:
             return (value - GENERIC_MEAN.get(name, 0.02)) / GENERIC_SIGMA
         return (value - m) / self.sigma.get(name, SIGMA_CEIL)
 
-    @property
-    def neutral_turn(self):
-        return self.mean.get("turn_signed", 0.0) if not self.generic else 0.0
-
     def save(self, path):
         """Write through a temporary file and rename it into place.
 
@@ -342,7 +324,7 @@ class Collector:
 
     def add(self, face):
         self.n += 1
-        for name, v in list(face.bs.items()) + [("turn_signed", face.turn_signed)]:
+        for name, v in face.bs.items():
             self.s[name] = self.s.get(name, 0.0) + v
             self.ss[name] = self.ss.get(name, 0.0) + v * v
 
@@ -353,7 +335,6 @@ class Collector:
             var = max(self.ss[name] / self.n - m * m, 0.0)
             mean[name] = round(m, 5)
             sigma[name] = round(min(max(var ** 0.5, SIGMA_FLOOR), SIGMA_CEIL), 5)
-        sigma["turn_signed"] = min(max(sigma.get("turn_signed", 0.02), 0.01), 0.10)
         return Baseline(mean, sigma, self.n, time.strftime("%Y-%m-%d %H:%M"))
 
 
@@ -463,8 +444,6 @@ class Face:
         self.nose, self.chin, self.top = p[1], p[152], p[10]
         self.mouth = (p[13] + p[14]) / 2
         self.eye_y = float((p[33][1] + p[263][1]) / 2)
-        cl, cr = p[234], p[454]
-        self.turn_signed = float((self.nose[0] - cl[0]) / max(cr[0] - cl[0], 1e-3) - 0.5)
         self.bs = {c.category_name: c.score for c in (blendshapes or [])}
 
     def b(self, name):
@@ -481,6 +460,34 @@ class Hand:
         self.vertical = abs(d[1]) > 1.5 * abs(d[0])
         ext = [dist(p[0], p[t]) > 1.2 * dist(p[0], p[t - 2]) for t in (8, 12, 16, 20)]
         self.open = sum(ext) >= 3
+        # A hand pointing away from the lens is seen from above, so its palm
+        # length is foreshortened; an upright one is about as long as it is wide.
+        self.flat = dist(p[0], p[9]) < PALM_FLAT * dist(p[5], p[17])
+        # Twice the signed area of the wrist, index knuckle and little knuckle.
+        # Its sign, together with which hand this is, says which face of the hand
+        # is towards the lens; see palm_up().
+        self.winding = float((p[5][0] - p[0][0]) * (p[17][1] - p[0][1])
+                             - (p[5][1] - p[0][1]) * (p[17][0] - p[0][0]))
+
+
+def palm_up(hand, centre_x):
+    """True when a flat hand lies palm to the lens, palms up in a shrug.
+
+    The winding says which face of the hand is towards the lens, but its sign
+    depends on which hand it is. Hands in a shrug sit on their own side of the
+    body, so the centre line of the face names the side: a hand to the right of
+    it winds negative when its palm faces up, one to its left winds positive,
+    and the back of the hand is the other way round.
+
+    The frame is mirrored before detection, which reverses both the winding and
+    the side, so --no-flip needs no separate case. MediaPipe's handedness label
+    is not used for the same reason: mirroring inverts that label as well, and
+    the direction of the inversion cannot be checked without a live camera.
+    """
+    if not hand.flat or hand.winding == 0:
+        return False
+    right_of_centre = hand.palm[0] >= centre_x
+    return (hand.winding > 0) != right_of_centre
 
 
 class Body:
@@ -493,33 +500,6 @@ class Body:
         self.seen = min(vis) > 0.5
         shoulder_y = float(self.shoulders[:, 1].mean())
         self.elbows_up = self.seen and bool((self.elbows[:, 1] < shoulder_y).all())
-
-
-def tongue_score(frame, face, hands, jaw_ready):
-    """Fraction of the mouth opening that reads pink: saturated and lit, unlike teeth or throat."""
-    if not jaw_ready:
-        return 0.0
-    if any(dist(h.palm, face.mouth) < 0.7 * face.w for h in hands):
-        return 0.0
-    poly = face.pts[INNER_LIPS].astype(np.int32)
-    x0, y0 = poly.min(0)
-    x1, y1 = poly.max(0)
-    if x1 - x0 < 8 or y1 - y0 < 8:
-        return 0.0
-    x0, y0 = max(x0, 0), max(y0, 0)
-    roi = frame[y0:y1 + 1, x0:x1 + 1]
-    if roi.size == 0:
-        return 0.0
-    mask = np.zeros(roi.shape[:2], np.uint8)
-    cv2.fillPoly(mask, [poly - [x0, y0]], 255)
-    k = max(3, int(0.15 * (y1 - y0)))
-    mask = cv2.erode(mask, np.ones((k, k), np.uint8))
-    n = int(np.count_nonzero(mask))
-    if n < 40:
-        return 0.0
-    h, s, v = cv2.split(cv2.cvtColor(roi, cv2.COLOR_BGR2HSV))
-    pink = ((h < 12) | (h > 160)) & (s > 70) & (v > 110)
-    return float(np.count_nonzero(pink & (mask > 0)) / n)
 
 
 class Motion:
@@ -544,20 +524,10 @@ class Motion:
 
 
 def measure(face, base):
-    """Every expression channel, raw and in sigma above your own neutral."""
-    zpair = lambda n: (base.z(n + "Left", face.b(n + "Left")) + base.z(n + "Right", face.b(n + "Right"))) / 2
-    pair = lambda n: (face.b(n + "Left") + face.b(n + "Right")) / 2
-    m = {
+    """Every expression channel still in use, raw and in sigma above your own neutral."""
+    return {
         "jaw": face.b("jawOpen"), "z_jaw": base.z("jawOpen", face.b("jawOpen")),
-        "sneer": pair("noseSneer"), "z_sneer": zpair("noseSneer"),
-        "z_brow": zpair("browDown"), "z_frown": zpair("mouthFrown"), "z_lip": zpair("mouthUpperUp"),
-        "squint": max(pair("eyeSquint"), pair("eyeBlink")),
-        "z_squint": max(zpair("eyeSquint"), zpair("eyeBlink")),
-        "turn": abs(face.turn_signed - base.neutral_turn),
     }
-    cap = lambda v: min(v, Z_CAP)
-    m["z_disgust"] = 2 * cap(m["z_sneer"]) + cap(m["z_brow"]) + cap(m["z_frown"]) + cap(m["z_lip"])
-    return m
 
 
 def over(key, m, zkey, rawkey):
@@ -565,7 +535,7 @@ def over(key, m, zkey, rawkey):
     return m[zkey] >= Z[key] and m[rawkey] >= FLOOR[key]
 
 
-def decide(face, hands, body, tongue, gesture, m):
+def decide(face, hands, body, gesture, m):
     """Return (pose or None, debug dict)."""
     d = {"hands": len(hands)}
     if face is None:
@@ -575,7 +545,7 @@ def decide(face, hands, body, tongue, gesture, m):
     fw = face.w
     near = lambda a, b, k: dist(a, b) < k * fw
     elbows_up = bool(body and body.elbows_up)
-    d.update(m, gesture=gesture, tongue=tongue, elbows_up=elbows_up)
+    d.update(m, gesture=gesture, elbows_up=elbows_up)
     screaming = over("scream_jaw", m, "z_jaw", "jaw")
 
     if len(hands) >= 2:
@@ -593,6 +563,8 @@ def decide(face, hands, body, tongue, gesture, m):
                              and h.palm[1] > face.top[1] - 0.8 * face.h)
         if on_head(a) and on_head(b) and screaming:
             return "crashing_out", d
+        if all(h.open and palm_up(h, face.nose[0]) for h in hands):
+            return "dont_know", d
 
     near_head = lambda h: abs(h.palm[0] - face.nose[0]) < 1.3 * fw and h.palm[1] < face.eye_y + 0.3 * face.h
     if elbows_up and all(near_head(h) for h in hands):
@@ -603,19 +575,11 @@ def decide(face, hands, body, tongue, gesture, m):
             return "nose_closed", d
         if near(h.index, face.mouth, 0.22) and not near(h.palm, face.mouth, 0.3):
             return "flirty", d
-        if h.open and h.palm[1] < face.nose[1] and abs(h.palm[0] - face.nose[0]) > 0.8 * fw:
-            return "hand_up", d
 
-    if tongue > T["tongue"]:
-        return "tongue_out", d
     if over("jaw_open", m, "z_jaw", "jaw"):
         return "open_mouth", d
-    if over("sneer", m, "z_sneer", "sneer") or m["z_disgust"] >= Z["disgust"]:
-        return "disgusted", d
     if hands and gesture > T["gesture"]:
         return "talking_to_wall", d
-    if m["turn"] > T["head_turn"] and over("squint", m, "z_squint", "squint"):
-        return "suspicious", d
     return None, d
 
 
@@ -633,15 +597,12 @@ def draw_hud(img, shown, raw, d, face, hands, body, base):
         (f"showing: {shown or '-'}   raw: {raw or '-'}   hands: {g('hands', 0)}"
          f"   elbows up: {'Y' if g('elbows_up') else 'n'}", (0, 255, 0)),
         (f"jaw {g('jaw', 0):.2f} = {g('z_jaw', 0):+.1f}s/{Z['jaw_open']:.0f}   "
-         f"squint {g('squint', 0):.2f} = {g('z_squint', 0):+.1f}s/{Z['squint']:.0f}   "
-         f"tongue {g('tongue', 0):.2f}   turn {g('turn', 0):.2f}   gesture {g('gesture', 0):.3f}", (0, 255, 0)),
-        (f"disgust {g('z_disgust', 0):+.1f}s/{Z['disgust']:.0f} = 2x sneer {g('z_sneer', 0):+.1f} "
-         f"+ brow {g('z_brow', 0):+.1f} + frown {g('z_frown', 0):+.1f} + lip {g('z_lip', 0):+.1f}", (0, 255, 0)),
+         f"gesture {g('gesture', 0):.3f}", (0, 255, 0)),
         (("NOT CALIBRATED - generic baseline, everything is harder to trigger. press 'c'"
           if base.generic else
           f"calibrated {base.made} on {base.samples} frames   (s = sigma above your neutral)"),
          (0, 140, 255) if base.generic else (200, 200, 200)),
-        ("keys: q quit  d hud  c recalibrate  1-9 0 - = [ ] test poses", (0, 255, 0)),
+        ("keys: q quit  d hud  c recalibrate  1-8 0 = ] test poses", (0, 255, 0)),
     ]
     for i, (t, colour) in enumerate(lines):
         y = 24 + 22 * i
@@ -673,7 +634,7 @@ def main(argv=None):
         print(f"Camera {args.camera}: {W}x{H}")
 
         clock = Clock()
-        window = "it's giving v2  (q quit, d HUD, c recalibrate, 1-9 0 - = [ ] test)"
+        window = "it's giving v2  (q quit, d HUD, c recalibrate, 1-8 0 = ] test)"
 
         if args.calibrate:
             face_det = resources.own(vision.FaceLandmarker.create_from_options(vision.FaceLandmarkerOptions(
@@ -700,7 +661,7 @@ def main(argv=None):
         shown_since = 0.0
         forced, forced_until = None, 0.0
         sm_center, sm_h = np.array([W / 2, H / 2], np.float32), H * 0.45
-        print("Running. Focus the preview window: q quit, d HUD, c recalibrate, 1-9 0 - = [ ] test a pose")
+        print("Running. Focus the preview window: q quit, d HUD, c recalibrate, 1-8 0 = ] test a pose")
 
         while True:
             ok, frame = cap.read()
@@ -723,10 +684,8 @@ def main(argv=None):
             body = Body(pr.pose_landmarks[0], W, H) if pr.pose_landmarks else None
 
             m = measure(face, base) if face is not None else {}
-            tongue = tongue_score(frame, face, hands,
-                                  over("tongue_jaw", m, "z_jaw", "jaw")) if face is not None else 0.0
             gesture = motion.update(hands, face)
-            raw, dbg = decide(face, hands, body, tongue, gesture, m)
+            raw, dbg = decide(face, hands, body, gesture, m)
 
             fired = None
             for p in POSES:
