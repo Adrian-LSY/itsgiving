@@ -18,7 +18,7 @@ remaining tie, and the choice is the same on every run.
 Loading
 -------
 Animated GIF frame durations are read from the file and kept per frame; a
-missing or zero duration is treated as 20 ms so the animation still advances.
+missing duration defaults to 100 ms. Durations below 20 ms are raised to 20 ms.
 Transparency is kept for both GIFs and stills. A file that cannot be decoded
 prints one line and falls back to the red placeholder instead of raising, so a
 broken meme cannot stop the camera from starting.
