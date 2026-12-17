@@ -167,8 +167,7 @@ If your pose needs an expression channel that isn't measured yet, add it to `Z`,
 `FLOOR` and `measure()`, then put it in `draw_hud()` - you can't tune a number
 you can't see.
 
-**5.** Optional: give it a preview key. Add the pose to `PREVIEW_KEYS` in `reaction_keys.py`.
-Both entry points use this mapping, using a key nothing else has. A pose with
+**5.** Optional: give it a preview key. Give the pose an unused key in `reaction_keys.py`. Both entry points use that mapping. A pose with
 no entry has no force-show key and otherwise behaves normally, so you only need
 this if you want to try the meme without performing the pose.
 
@@ -177,8 +176,7 @@ this if you want to try the meme without performing the pose.
 Preview keys live in `reaction_keys.py` and are bound to a pose by name, never by
 position in `POSES`. Reordering the list, adding a pose without a key, or
 removing a pose leaves every other key where it was, and a key whose pose is gone
-does nothing when pressed. Keep the dict identical in both files; the tests check
-that and check the fourteen existing bindings.
+does nothing when pressed. The tests check the fourteen existing bindings.
 
 If a new pose never fires, look at where its branch sits in `decide()`, not at
 `POSES`. An earlier branch matching first is the usual cause, and lowering `Z`
