@@ -25,7 +25,7 @@ PROGRAMS = (its_giving, its_giving_v2)
 # press can put a reaction on screen.
 FACE_RESULT = types.SimpleNamespace(
     face_landmarks=[synthetic_landmarks()], face_blendshapes=[],
-    hand_landmarks=[], pose_landmarks=[])
+    hand_landmarks=[], gestures=[], pose_landmarks=[])
 
 # The loop reads the clock twice a frame, so this is a 0.5-second frame.
 STEP = 0.25

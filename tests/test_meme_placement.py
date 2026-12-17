@@ -114,9 +114,9 @@ class PlacementTest(unittest.TestCase):
 
 FRAME = np.zeros((H, W, 3), np.uint8)
 EMPTY_RESULT = types.SimpleNamespace(
-    face_landmarks=[], face_blendshapes=[], hand_landmarks=[], pose_landmarks=[])
+    face_landmarks=[], face_blendshapes=[], hand_landmarks=[], gestures=[], pose_landmarks=[])
 MODEL_PATHS = {name: os.path.join("/models", name) for name in
-               ("face_landmarker.task", "hand_landmarker.task", "pose_landmarker_lite.task")}
+               ("face_landmarker.task", "gesture_recognizer.task", "pose_landmarker_lite.task")}
 WARMUP = 20
 BASE_ARGV = ["--skip-check", "--no-vcam"]
 
@@ -166,6 +166,8 @@ class FakeDetector:
 
     def detect_for_video(self, image, timestamp):
         return self.result
+
+    recognize_for_video = detect_for_video
 
     def close(self):
         pass
@@ -220,7 +222,7 @@ def running(module, frames, face_result, key, asset, drawn, step=0.0, quit_after
         patch = stack.enter_context
         patch(mock.patch.object(module, "HERE", tmp))
         patch(mock.patch.object(module, "ensure_models", lambda: MODEL_PATHS))
-        patch(mock.patch.object(module, "preflight", lambda path: None))
+        patch(mock.patch.object(module, "preflight", lambda *paths: None))
         patch(mock.patch.object(module, "load_assets", lambda poses: {p: asset for p in poses}))
         patch(mock.patch.object(module, "open_virtual_camera", lambda width, height: None))
         patch(mock.patch.object(module.cv2, "VideoCapture", lambda index: FakeCamera(frames)))
@@ -229,10 +231,10 @@ def running(module, frames, face_result, key, asset, drawn, step=0.0, quit_after
         patch(mock.patch.object(module.cv2, "destroyAllWindows", lambda: None))
         patch(mock.patch.object(module, "overlay", record_overlay))
         patch(mock.patch.object(module.mp_tasks, "BaseOptions", lambda **kwargs: object()))
-        for name in ("Face", "Hand", "Pose"):
-            result = face_result if name == "Face" else EMPTY_RESULT
-            patch(mock.patch.object(module.vision, name + "Landmarker", _landmarker(factory(result))))
-            patch(mock.patch.object(module.vision, name + "LandmarkerOptions", lambda **kwargs: object()))
+        for name, result in (("FaceLandmarker", face_result), ("GestureRecognizer", EMPTY_RESULT),
+                             ("PoseLandmarker", EMPTY_RESULT)):
+            patch(mock.patch.object(module.vision, name, _landmarker(factory(result))))
+            patch(mock.patch.object(module.vision, name + "Options", lambda **kwargs: object()))
         if step:
             clock = {"t": 1000.0}
 

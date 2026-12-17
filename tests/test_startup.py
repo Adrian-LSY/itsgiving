@@ -20,9 +20,9 @@ import its_giving_v2
 
 FRAME = np.zeros((48, 64, 3), np.uint8)
 EMPTY_RESULT = types.SimpleNamespace(
-    face_landmarks=[], face_blendshapes=[], hand_landmarks=[], pose_landmarks=[])
+    face_landmarks=[], face_blendshapes=[], hand_landmarks=[], gestures=[], pose_landmarks=[])
 MODEL_PATHS = {name: os.path.join("/models", name) for name in
-               ("face_landmarker.task", "hand_landmarker.task", "pose_landmarker_lite.task")}
+               ("face_landmarker.task", "gesture_recognizer.task", "pose_landmarker_lite.task")}
 BASE_ARGV = ["--skip-check", "--size", "640x480"]
 
 
@@ -59,6 +59,8 @@ class FakeDetector:
 
     def detect_for_video(self, image, timestamp):
         return EMPTY_RESULT
+
+    recognize_for_video = detect_for_video
 
     def close(self):
         self.closed = True
@@ -115,7 +117,7 @@ def headless(module, camera, vcam=None, face=None, hand=None, pose=None, key=Non
         patch = stack.enter_context
         patch(mock.patch.object(module, "HERE", tmp))
         patch(mock.patch.object(module, "ensure_models", lambda: MODEL_PATHS))
-        patch(mock.patch.object(module, "preflight", lambda path: None))
+        patch(mock.patch.object(module, "preflight", lambda *paths: None))
         patch(mock.patch.object(module, "load_assets", lambda poses: dict.fromkeys(poses, object())))
         patch(mock.patch.object(module, "open_virtual_camera", lambda width, height: vcam))
         patch(mock.patch.object(module.cv2, "VideoCapture", capture))
@@ -123,10 +125,10 @@ def headless(module, camera, vcam=None, face=None, hand=None, pose=None, key=Non
         patch(mock.patch.object(module.cv2, "waitKey", key))
         patch(mock.patch.object(module.cv2, "destroyAllWindows", destroy_windows))
         patch(mock.patch.object(module.mp_tasks, "BaseOptions", lambda **kwargs: object()))
-        for name in ("Face", "Hand", "Pose"):
-            patch(mock.patch.object(module.vision, name + "Landmarker", _landmarker(face if name == "Face" else
-                                                                                    hand if name == "Hand" else pose)))
-            patch(mock.patch.object(module.vision, name + "LandmarkerOptions", lambda **kwargs: object()))
+        for name, factory in (("FaceLandmarker", face), ("GestureRecognizer", hand),
+                              ("PoseLandmarker", pose)):
+            patch(mock.patch.object(module.vision, name, _landmarker(factory)))
+            patch(mock.patch.object(module.vision, name + "Options", lambda **kwargs: object()))
         yield {"detectors": created, "captures": captures, "windows": windows, "home": tmp}
 
 
