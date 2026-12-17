@@ -1,0 +1,7 @@
+# Your neutral face, written by --calibrate. Personal, generated, never shared.
+calibration.json
+
+# Local test environment.
+.venv/
+__pycache__/
+*.pyc

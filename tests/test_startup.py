@@ -318,6 +318,24 @@ class CalibrationCleanup(unittest.TestCase):
         self.assertEqual(len(saved), 1)
         self.assertEqual(os.path.dirname(saved[0]), state["home"])
 
+    def test_calibration_save_failure_exits_unsuccessfully_and_releases_devices(self):
+        camera = FakeCamera()
+        baseline = mock.Mock()
+        baseline.save.side_effect = OSError("disk full")
+        errors = io.StringIO()
+
+        with headless(self.module, camera) as state:
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(errors), \
+                    mock.patch.object(self.module, "run_calibration", return_value=baseline):
+                with self.assertRaises(SystemExit) as ctx:
+                    self.module.main(["--calibrate", "--skip-check"])
+
+        self.assertEqual(ctx.exception.code, 1)
+        self.assertIn("disk full", errors.getvalue())
+        self.assertTrue(camera.released)
+        self.assertTrue(state["detectors"][0].closed)
+        self.assertEqual(state["windows"], [True])
+
     def test_calibration_exception_still_releases_devices(self):
         camera = FakeCamera()
 

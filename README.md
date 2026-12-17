@@ -62,6 +62,34 @@ python its_giving_v2.py
 | `c` | recalibrate |
 | `1`–`9` `0` `-` `=` `[` `]` | force a reaction on screen for 2 seconds |
 
+### Where your calibration lives
+
+`--calibrate` writes `calibration.json` next to the script. It is your face, so
+it stays on your machine: the file is ignored by git and is not part of the
+repository. Pressing `c` during a run recalibrates and replaces it.
+
+A save is written to a temporary file and renamed into place, so a write that
+fails leaves the calibration you already had intact. If the file is missing,
+damaged, or holds values v2 cannot use, v2 says so and runs on the generic
+baseline rather than failing; run `--calibrate` again to replace it.
+
+### Upgrading with a calibration you already have
+
+If you calibrated before updating and your checkout still tracks
+`calibration.json`, back it up before updating. These commands preserve a
+locally modified calibration and restore it after Git stops tracking the file.
+
+```bash
+backup=$(mktemp)
+cp calibration.json "$backup" &&
+  git restore --source=HEAD --staged --worktree -- calibration.json &&
+  git pull --ff-only &&
+  mv "$backup" calibration.json
+```
+
+If the update stops, your calibration is still at the path in `$backup`.
+The file format stays the same.
+
 ---
 
 ## Using it in meetings
@@ -272,12 +300,15 @@ nose scrunch            z +19.3           z  +5.5        both fire
 ```
 its_giving_v2.py   the calibrated version — the one to use
 its_giving.py      v1: same poses, fixed thresholds
-calibration.json   your neutral face (made by --calibrate, gitignored)
 requirements.txt   pinned on purpose — read the comments before changing them
+tests/             headless tests for calibration storage
 assets/            the memes, named after their pose
 models/            MediaPipe .task files (downloaded on first run)
 tests/             headless checks, no camera needed: python -m unittest discover -s tests
 ```
+
+`calibration.json` appears beside the scripts once you run `--calibrate`. It is
+yours, it stays local, and git ignores it.
 
 Inside the file: `POSES` / `Z` / `FLOOR` / `ARM` is the tuning block,
 `PREVIEW_KEYS` binds a force-show key to a pose by name, `Baseline` and
