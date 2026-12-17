@@ -18,9 +18,9 @@ python its_giving.py              # preview + virtual camera
 python its_giving.py --no-vcam    # preview only
 ```
 
-Fourteen reactions: time out, heart hands, hands over face, crashing out,
-dancing, nose pinch, flirty, hand up, tongue out, gasp, disgust, talking to the
-wall, side-eye, and spinning.
+Eleven reactions: time out, heart hands, hands over face, crashing out,
+dancing, nose pinch, flirty, don't know, gasp, talking to the wall, and
+spinning.
 
 There's a second file, `its_giving_v2.py`, which is the same thing with the
 expression thresholds calibrated to *your* face instead of to a number I
@@ -61,7 +61,7 @@ python its_giving_v2.py
 | `q` | quit |
 | `d` | toggle the HUD |
 | `c` | recalibrate |
-| `1`–`9` `0` `-` `=` `[` `]` | force a reaction on screen for 2 seconds |
+| `1`–`8` `0` `=` `]` | force a reaction on screen for 2 seconds |
 
 ### Where your calibration lives
 
@@ -135,12 +135,9 @@ someone who likes you first.
 | `dance` | `5` | both hands up behind your head, mouth closed |
 | `nose_closed` | `6` | pinch your nose shut |
 | `flirty` | `7` | one index fingertip on your lips |
-| `hand_up` | `8` | one open palm up beside your head |
-| `tongue_out` | `9` | tongue out, mouth open |
+| `dont_know` | `8` | both palms up, elbows out — a shrug |
 | `open_mouth` | `0` | jaw drops |
-| `disgusted` | `-` | scrunch your nose, or brows down and frown |
 | `talking_to_wall` | `=` | hands in frame, gesturing away |
-| `suspicious` | `[` | turn your head and squint |
 | `spin` | `]` | leave the frame entirely |
 
 Each key forces that reaction on screen for two seconds, which is the quickest
@@ -222,7 +219,7 @@ this if you want to try the meme without performing the pose.
 Preview keys live in `reaction_keys.py` and are bound to a pose by name, never by
 position in `POSES`. Reordering the list, adding a pose without a key, or
 removing a pose leaves every other key where it was, and a key whose pose is gone
-does nothing when pressed. The tests check the fourteen existing bindings.
+does nothing when pressed. The tests check the eleven existing bindings.
 
 If a new pose never fires, look at where its branch sits in `decide()`, not at
 `POSES`. An earlier branch matching first is the usual cause, and lowering `Z`
@@ -239,7 +236,7 @@ camera frame
                   hands: 2 x 21 points
                   body: shoulders, elbows, wrists
      |
- 2.  Measures     face-relative geometry, tongue colour, hand speed
+ 2.  Measures     face-relative geometry, hand speed
      |
  3.  Baseline     expressions re-expressed in sigma above YOUR neutral face
      |
