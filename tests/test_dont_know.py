@@ -26,7 +26,7 @@ import its_giving_v2
 
 PROGRAMS = (its_giving, its_giving_v2)
 
-FRAME_W, FRAME_H = 640.0, 480.0
+FRAME_W = 640.0
 SQRT_HALF = 0.5 ** 0.5
 
 # Landmark layout in palm-widths: 0 wrist, then 1-4 thumb, 5-8 index, 9-12
@@ -101,7 +101,7 @@ class FakeFace:
         return FakeFace(frame_w - self.nose[0], self._jaw)
 
 
-class Hand:
+class HandShape:
     """Builds the landmark list, keeping construction readable in the tests."""
 
     def __init__(self, wrist, angle, palm=True, right_side=True, **kwargs):
@@ -110,15 +110,15 @@ class Hand:
 
 def shrug_hands(nose_x=320.0, palm=True, **kwargs):
     """Two flat hands, palms (or the backs of them) up, either side of the face."""
-    right = Hand((nose_x + 135, 445), -60, palm=palm, right_side=True, **kwargs).points
-    left = Hand((nose_x - 135, 445), -60, palm=palm, right_side=False, **kwargs).points
+    right = HandShape((nose_x + 135, 445), -60, palm=palm, right_side=True, **kwargs).points
+    left = HandShape((nose_x - 135, 445), -60, palm=palm, right_side=False, **kwargs).points
     return [right, left]
 
 
 def shake_hands(nose_x=320.0, palm=True, **kwargs):
     """Two upright hands, fingers straight up, as in a wave."""
-    right = Hand((nose_x + 135, 445), -90, palm=palm, right_side=True, **kwargs).points
-    left = Hand((nose_x - 135, 445), -90, palm=palm, right_side=False, **kwargs).points
+    right = HandShape((nose_x + 135, 445), -90, palm=palm, right_side=True, **kwargs).points
+    left = HandShape((nose_x - 135, 445), -90, palm=palm, right_side=False, **kwargs).points
     return [right, left]
 
 
@@ -200,26 +200,26 @@ class DontKnowTest(unittest.TestCase):
 class OtherTwoHandGesturesTest(unittest.TestCase):
 
     def test_time_out_still_wins(self):
-        under = Hand((380, 470), -90, palm=True, right_side=True, width=40.0, palm_ratio=1.05).points
-        top = Hand((330, 400), 0, palm=True, right_side=True, width=40.0, palm_ratio=1.0).points
+        under = HandShape((380, 470), -90, palm=True, right_side=True, width=40.0, palm_ratio=1.05).points
+        top = HandShape((330, 400), 0, palm=True, right_side=True, width=40.0, palm_ratio=1.0).points
         for program in PROGRAMS:
             with self.subTest(program=program.__name__):
                 self.assertEqual(verdict(program, FakeFace(), [top, under]), "time_out")
 
     def test_heart_still_wins(self):
-        left = Hand((280, 480), -90, palm=False, right_side=False, width=40.0, palm_ratio=1.05,
+        left = HandShape((280, 480), -90, palm=False, right_side=False, width=40.0, palm_ratio=1.05,
                     overrides={8: (310, 380), 4: (315, 420)}).points
-        right = Hand((360, 480), -90, palm=False, right_side=True, width=40.0, palm_ratio=1.05,
+        right = HandShape((360, 480), -90, palm=False, right_side=True, width=40.0, palm_ratio=1.05,
                      overrides={8: (330, 380), 4: (325, 420)}).points
         for program in PROGRAMS:
             with self.subTest(program=program.__name__):
                 self.assertEqual(verdict(program, FakeFace(), [left, right]), "heart")
 
     def test_cover_nose_still_wins(self):
-        left = Hand((280, 380), -90, palm=False, right_side=False, width=40.0,
+        left = HandShape((280, 380), -90, palm=False, right_side=False, width=40.0,
                     overrides={0: (280, 400), 5: (295, 375), 9: (280, 370), 13: (265, 375),
                                17: (250, 380)}).points
-        right = Hand((360, 380), -90, palm=False, right_side=True, width=40.0,
+        right = HandShape((360, 380), -90, palm=False, right_side=True, width=40.0,
                      overrides={0: (360, 400), 5: (345, 375), 9: (360, 370), 13: (375, 375),
                                 17: (390, 380)}).points
         for program in PROGRAMS:
@@ -227,10 +227,10 @@ class OtherTwoHandGesturesTest(unittest.TestCase):
                 self.assertEqual(verdict(program, FakeFace(), [left, right]), "cover_nose")
 
     def test_crashing_out_still_wins(self):
-        left = Hand((280, 260), -90, palm=False, right_side=False, width=40.0,
+        left = HandShape((280, 260), -90, palm=False, right_side=False, width=40.0,
                     overrides={0: (290, 250), 5: (285, 230), 9: (280, 220), 13: (275, 230),
                                17: (270, 250)}).points
-        right = Hand((360, 260), -90, palm=False, right_side=True, width=40.0,
+        right = HandShape((360, 260), -90, palm=False, right_side=True, width=40.0,
                      overrides={0: (350, 250), 5: (355, 230), 9: (360, 220), 13: (365, 230),
                                 17: (370, 250)}).points
         for program in PROGRAMS:
