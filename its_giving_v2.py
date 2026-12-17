@@ -491,7 +491,7 @@ def palm_up(hand, centre_x):
     if not hand.flat or hand.winding == 0:
         return False
     right_of_centre = hand.palm[0] >= centre_x
-    # Measured on assets/hand_up.jpeg through the bundled hand and face models:
+    # Measured on a real photo of a raised palm through the bundled hand and face models:
     # the raised right palm, right of the face once the frame is flipped as the
     # app feeds it, gives a positive winding (and a negative one on the
     # unflipped frame, where the same hand sits left of the face).
