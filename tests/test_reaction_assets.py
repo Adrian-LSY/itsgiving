@@ -92,7 +92,7 @@ class AssetLookupTest(unittest.TestCase):
         prefixed = self.touch("2019_heart.jpeg")
         self.touch("2019_spin.png")  # a different pose must not interfere
         self.assertEqual(find_asset_file("heart", self.dir), prefixed)
-        self.assertIsNone(find_asset_file("suspicious", self.dir))
+        self.assertIsNone(find_asset_file("thinking", self.dir))
 
     def test_other_extensions_directories_and_poses_are_ignored(self):
         heart = self.touch("heart.jpeg")
