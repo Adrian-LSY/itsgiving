@@ -3,8 +3,8 @@
 its_giving.py — meme reactions on top of your face, live in Zoom / Meet.
 
 MediaPipe tracks your face, hands and upper body; when a pose matches, the
-matching image or GIF is pasted over your face and the frame goes out through a
-virtual camera. See README.md.
+matching image or GIF is pasted above your face, so your face stays visible,
+and the frame goes out through a virtual camera. See README.md.
 
   python its_giving.py [--camera 1] [--no-vcam] [--size 640x480] [--no-flip]
 
@@ -25,13 +25,13 @@ import mediapipe as mp
 from mediapipe.tasks import python as mp_tasks
 from mediapipe.tasks.python import vision
 
+from meme_placement import place_meme
 from reaction_assets import load_assets
 from reaction_keys import pose_for_key
 
 POSES = ["time_out", "heart", "cover_nose", "crashing_out", "dance", "nose_closed", "flirty", "hand_up",
          "tongue_out", "open_mouth", "disgusted", "talking_to_wall", "suspicious", "spin"]
 
-FACE_SCALE = 2.0
 HOLD_FRAMES = 10
 ARM = {
     "spin": 15, "suspicious": 8, "talking_to_wall": 6, "dance": 6, "crashing_out": 4,
@@ -219,6 +219,9 @@ class Face:
         self.w, self.h = float(x1 - x0), float(y1 - y0)
         self.center = ((x0 + x1) / 2, (y0 + y1) / 2)
         self.nose, self.chin, self.top = p[1], p[152], p[10]
+        # 105 and 334 are the upper eyebrow points; their average is the brow line
+        # the meme sits above.
+        self.brow = (p[105] + p[334]) / 2
         self.mouth = (p[13] + p[14]) / 2
         self.eye_y = float((p[33][1] + p[263][1]) / 2)
         cl, cr = p[234], p[454]
@@ -408,6 +411,7 @@ def main(argv=None):
         shown_since = 0.0
         forced, forced_until = None, 0.0
         sm_center, sm_h = np.array([W / 2, H / 2], np.float32), H * 0.45
+        sm_brow = H * 0.55
         t_start, last_ts = time.monotonic(), -1
         print("Running. Focus the preview window: q quit, d HUD, 1-9 0 - = [ ] test a pose")
 
@@ -455,15 +459,15 @@ def main(argv=None):
 
             if face is not None:
                 sm_center = 0.7 * sm_center + 0.3 * np.array(face.center, np.float32)
-                sm_h = 0.7 * sm_h + 0.3 * face.h * FACE_SCALE
+                sm_brow = 0.7 * sm_brow + 0.3 * face.brow[1]
+                sm_h = 0.7 * sm_h + 0.3 * face.h
 
             if shown:
                 asset = assets[shown]
                 idx = asset.frame_at(int((now - shown_since) * 1000))
-                h = int(min(sm_h, H * 0.98, (W * 0.98) / asset.aspect)) // 8 * 8
-                sprite = asset.scaled(idx, max(h, 8))
-                sh, sw = sprite.shape[:2]
-                overlay(frame, sprite, int(sm_center[0] - sw / 2), int(sm_center[1] - sh / 2 - 0.05 * sh))
+                x, y, h, _ = place_meme(W, H, asset.aspect, float(sm_center[0]), sm_brow, sm_h)
+                sprite = asset.scaled(idx, h)
+                overlay(frame, sprite, x, y)
 
             if vcam:
                 vcam.send(frame)

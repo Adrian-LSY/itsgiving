@@ -8,8 +8,8 @@
 </table>
 
 Pull a face at your webcam. It works out *which* face, and drops the matching
-meme over your head, scaled to follow you around the frame. You can extend and
-add more memes to your heart's desire.
+meme above your eyebrows, so your face stays visible as it follows you around
+the frame. You can extend and add more memes to your heart's desire.
 
 Point Zoom at its virtual camera and the whole call sees it.
 
@@ -160,7 +160,7 @@ placeholder and a line in the console, not a crash.
 Drop a file in `assets/` named after the pose — `heart.png` replaces the heart
 reaction. JPEG, PNG and animated GIF all work; transparency composites properly
 and GIF timings are read from the file. Press that pose's test key to check it
-sits right on your head.
+sits right above your head.
 
 Both scripts pick the file the same way, and the rules are short:
 
@@ -247,8 +247,22 @@ camera frame
      |
  5.  arm / hold   must persist N frames to fire, lingers 10 frames after
      |
-  overlay         scaled to your face, alpha-composited, GIFs animated
+  overlay         above the brow line, scaled to your face, alpha-composited, GIFs animated
 ```
+
+### Where the meme appears
+
+The meme is centred on your face from side to side and starts out about one face
+height tall. Its bottom edge rests just above your eyebrows, so your eyes, nose
+and mouth are never covered; only the forehead and hair are. It follows your
+face as you move.
+
+When your face is near the top of the frame there is less room above the brow
+line, and the meme shrinks to fit. It stops at about a third of a face height.
+Below that, rather than sliding down over your eyes, it keeps its minimum size
+and its top runs off the top of the frame. A meme wider than the frame is
+narrowed instead, by reducing its height, and it is kept inside the frame left
+and right whatever your face does.
 
 ### Normalising away the camera
 
