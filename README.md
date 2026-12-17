@@ -117,7 +117,8 @@ someone who likes you first.
 Assets live in `assets/`, named after the pose — `heart.jpeg`, `spin.gif`.
 Swap in your own by dropping a file with the right name; JPEG, PNG and animated
 GIF all work, alpha channels composite properly, and GIF frame timings are read
-from the file. A missing asset gets you a red placeholder, not a crash.
+from the file. A missing asset, or one that won't decode, gets you a red
+placeholder and a line in the console, not a crash.
 
 ---
 ## Making it yours
@@ -126,9 +127,25 @@ from the file. A missing asset gets you a red placeholder, not a crash.
 
 Drop a file in `assets/` named after the pose — `heart.png` replaces the heart
 reaction. JPEG, PNG and animated GIF all work; transparency composites properly
-and GIF timings are read from the file. A `something_` prefix is ignored, so
-`2019_heart.jpeg` still counts. Press that pose's test key to check it sits
-right on your head.
+and GIF timings are read from the file. Press that pose's test key to check it
+sits right on your head.
+
+Both scripts pick the file the same way, and the rules are short:
+
+- The filename stem has to be the pose ID (`heart.png`) or end in `_` plus the
+  pose ID (`2019_heart.jpeg`, so a `something_` prefix is ignored). Only `.jpg`,
+  `.jpeg`, `.png` and `.gif` count, and a subfolder is never picked.
+- An exact name beats a prefixed one, always. `2019_heart.png` can't shadow
+  `heart.png`.
+- Among exact names — or among prefixed names, if that's all you have — the
+  most recently modified file wins. Dropping `heart.png` next to the bundled
+  `heart.jpeg` puts the PNG on screen, whichever extension you arrived with.
+- If two candidates have the same modification time, as they do straight after
+  a fresh checkout, the order is `.png`, then `.gif`, then `.jpg`, then
+  `.jpeg`. That keeps the `heart.png` swap working even on a filesystem with
+  coarse timestamps.
+- If the winning file can't be read, the console says so and that pose shows
+  the red placeholder. Delete the file, or fix it, to get the reaction back.
 
 ### Adding a pose
 
