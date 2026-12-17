@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import its_giving
 import its_giving_v2
+from reaction_keys import PREVIEW_KEYS, pose_for_key
 
 PROGRAMS = (its_giving, its_giving_v2)
 
@@ -32,28 +33,27 @@ class PreviewKeys(unittest.TestCase):
     def test_every_pose_keeps_its_existing_key(self):
         for program in PROGRAMS:
             with self.subTest(program=program.__name__):
-                self.assertEqual(program.PREVIEW_KEYS, EXPECTED_BINDINGS)
+                self.assertEqual(PREVIEW_KEYS, EXPECTED_BINDINGS)
                 for pose, key in EXPECTED_BINDINGS.items():
-                    self.assertEqual(program.pose_for_key(key), pose)
+                    self.assertEqual(program.pose_for_key(key, program.POSES), pose)
 
     def test_both_entry_points_share_one_mapping(self):
-        self.assertEqual(its_giving.PREVIEW_KEYS, its_giving_v2.PREVIEW_KEYS)
+        self.assertIs(its_giving.pose_for_key, pose_for_key)
+        self.assertIs(its_giving_v2.pose_for_key, pose_for_key)
         self.assertEqual(its_giving.POSES, its_giving_v2.POSES)
-        for key in EXPECTED_BINDINGS.values():
-            self.assertEqual(its_giving.pose_for_key(key), its_giving_v2.pose_for_key(key))
 
     def test_bindings_are_unique_and_name_a_pose(self):
         for program in PROGRAMS:
             with self.subTest(program=program.__name__):
-                keys = list(program.PREVIEW_KEYS.values())
+                keys = list(PREVIEW_KEYS.values())
                 self.assertEqual(len(keys), len(set(keys)))
-                self.assertLessEqual(set(program.PREVIEW_KEYS), set(program.POSES))
+                self.assertLessEqual(set(PREVIEW_KEYS), set(program.POSES))
 
     def test_key_without_a_binding_does_nothing(self):
         for program in PROGRAMS:
             with self.subTest(program=program.__name__):
                 for key in ("a", "q", "d", "c", " "):
-                    self.assertIsNone(program.pose_for_key(key))
+                    self.assertIsNone(program.pose_for_key(key, program.POSES))
 
     def test_added_pose_does_not_disturb_existing_keys(self):
         for program in PROGRAMS:
