@@ -30,21 +30,22 @@ guessed.
 
 ## Setup
 
+Python 3.15 is the project default. The setup below uses [uv](https://docs.astral.sh/uv/).
+
 ```bash
-python3.12 -m venv venv
-source venv/bin/activate           # Windows: venv\Scripts\activate
-pip install -r requirements.txt
+uv venv --python 3.15
+source .venv/bin/activate          # Windows PowerShell: .venv\Scripts\Activate.ps1
+uv pip install -r requirements.txt
 ```
 
-Python 3.11 or 3.12. Three MediaPipe models (~15 MB) download themselves on
-first run.
+On macOS, install the Xcode Command Line Tools with `xcode-select --install`
+if you don't already have them. The pinned pyvirtualcam release builds from
+source on Python 3.15. On other platforms, it uses the local C++ toolchain.
 
-**Don't unpin the dependencies.** MediaPipe 0.10.30+ (including 1.0.x) ships
-macOS wheels that abort the moment they open a detector, so it's held at
-0.10.21. That build needs NumPy 1.x, and OpenCV 5 needs NumPy 2 — and 0.10.21
-asks for an *unpinned* `opencv-contrib-python`, which quietly drags OpenCV 5 and
-therefore NumPy 2 back in. That's why the OpenCV pins are in there even though
-nothing in the code cares. Unpin one and you have to unpin all three.
+The Python 3.15 stack is verified on Apple Silicon with MediaPipe 1.4.0,
+OpenCV 5.1 and NumPy 2.5. Existing Python 3.11 and 3.12 environments use
+the original dependency stack. MediaPipe model files are bundled and
+downloaded on startup if missing.
 
 ---
 
