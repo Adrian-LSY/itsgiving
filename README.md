@@ -103,7 +103,7 @@ treat it as a normal webcam.
 
 | OS | do this |
 |---|---|
-| macOS | install [OBS Studio](https://obsproject.com), open it once, quit it |
+| macOS | install [OBS Studio](https://obsproject.com) 30 or later, open it, click **Start Virtual Camera** then **Stop Virtual Camera**, and quit it. Allow the camera extension if macOS asks |
 | Windows | install OBS Studio, or run its virtual-camera installer |
 | Linux | `sudo apt install v4l2loopback-dkms` then `sudo modprobe v4l2loopback` |
 
