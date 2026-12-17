@@ -137,7 +137,7 @@ someone who likes you first.
 | `flirty` | `7` | one index fingertip on your lips |
 | `dont_know` | `8` | both palms up, one hand each side of your face |
 | `open_mouth` | `0` | jaw drops |
-| `talking_to_wall` | `=` | hands in frame, gesturing away |
+| `talking_to_wall` | `=` | both hands in frame, both moving |
 | `spin` | `]` | leave the frame entirely |
 | `subway_surfers` | `9` | key only, no gesture |
 

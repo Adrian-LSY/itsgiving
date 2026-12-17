@@ -300,22 +300,32 @@ class Body:
 
 
 class Motion:
-    """Smoothed hand speed across frames, in face-widths per frame."""
+    """Smoothed hand speed across frames, in face-widths per frame.
+
+    Each hand's speed is how far it moved from the nearest palm in the frame
+    before. The value returned is the smoothed speed of the slower of the two
+    hands, and zero unless two hands are in frame and both were tracked from
+    the frame before, which is what makes talking_to_wall need both hands
+    moving. `speeds` keeps the two per-hand values for the HUD, with None for
+    a hand that was not tracked.
+    """
 
     def __init__(self):
-        self.prev, self.energy, self.fw = [], 0.0, 200.0
+        self.prev, self.energy, self.speeds, self.fw = [], 0.0, [], 200.0
 
     def update(self, hands, face):
         if face is not None:
             self.fw = max(face.w, 1.0)
         cur = [h.palm for h in hands]
-        speed = 0.0
-        if cur and self.prev:
-            moved = [min(dist(c, p) for p in self.prev) for c in cur]
-            moved = [m for m in moved if m < self.fw]
-            if moved:
-                speed = max(moved) / self.fw
-        self.energy = 0.8 * self.energy + 0.2 * speed
+        if len(cur) >= 2 and len(self.prev) >= 2:
+            speeds = [min(dist(c, p) for p in self.prev) / self.fw for c in cur]
+            # A hand that jumped more than a face width was found again, not tracked.
+            speeds = [s if s < 1.0 else None for s in speeds]
+        else:
+            speeds = [None] * len(cur)
+        self.speeds = speeds
+        slowest = min(speeds) if speeds and all(s is not None for s in speeds) else 0.0
+        self.energy = 0.8 * self.energy + 0.2 * slowest
         self.prev = cur
         return self.energy
 
@@ -365,7 +375,7 @@ def decide(face, hands, body, gesture):
 
     if jaw > T["jaw_open"]:
         return "open_mouth", d
-    if hands and gesture > T["gesture"]:
+    if len(hands) >= 2 and gesture > T["gesture"]:
         return "talking_to_wall", d
     return None, d
 
@@ -380,10 +390,11 @@ def draw_hud(img, shown, raw, d, face, hands, body):
         for pt in np.vstack([body.shoulders, body.elbows]):
             cv2.circle(img, (int(pt[0]), int(pt[1])), 6, (255, 120, 0), -1)
     palms = " ".join("--" if v is None else f"{v:+.2f}" for v in (d.get("palm") or []))
+    speeds = " ".join("--" if v is None else f"{v:.2f}" for v in (d.get("speeds") or []))
     lines = [
         f"showing: {shown or '-'}   raw: {raw or '-'}   hands: {d.get('hands', 0)}   elbows up: {'Y' if d.get('elbows_up') else 'n'}",
         f"palm {palms or '--'}  up below {T['palm_up']:+.2f}",
-        f"jaw {d.get('jaw', 0):.2f}  gesture {d.get('gesture', 0):.3f}",
+        f"jaw {d.get('jaw', 0):.2f}  gesture {d.get('gesture', 0):.3f} ({speeds or '--'})",
         "keys: q quit  d hud  1-9 0 = ] test poses",
     ]
     for i, t in enumerate(lines):
@@ -447,6 +458,7 @@ def main(argv=None):
 
             gesture = motion.update(hands, face)
             raw, dbg = decide(face, hands, body, gesture)
+            dbg["speeds"] = motion.speeds
 
             fired = None
             for p in POSES:

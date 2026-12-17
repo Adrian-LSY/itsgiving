@@ -203,12 +203,11 @@ class DontKnowTest(unittest.TestCase):
                 self.assertEqual(
                     verdict(program, FakeFace(), pose_hands("shrug"), gesture=0.5), "dont_know")
 
-    def test_one_moving_hand_still_talks_to_the_wall(self):
+    def test_one_hand_does_not_talk_to_the_wall(self):
         for program in PROGRAMS:
             with self.subTest(program=program.__name__):
                 one = pose_hands("shrug")[1:]
-                self.assertEqual(
-                    verdict(program, FakeFace(), one, gesture=0.5), "talking_to_wall")
+                self.assertIsNone(verdict(program, FakeFace(), one, gesture=0.5))
 
     def test_mirroring_the_whole_scene_keeps_every_verdict(self):
         """Without the flip, the hand's side and the world cross product both reverse."""
