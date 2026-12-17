@@ -26,7 +26,15 @@ from mediapipe.tasks.python import vision
 
 POSES = ["time_out", "heart", "cover_nose", "crashing_out", "dance", "nose_closed", "flirty", "hand_up",
          "tongue_out", "open_mouth", "disgusted", "talking_to_wall", "suspicious", "spin"]
-TEST_KEYS = "1234567890-=[]"
+# Preview keys are bound to a pose by name, not by position in POSES. Reordering
+# the list, adding a pose without a key, or removing a pose leaves every other
+# binding where it was. Keep this dict identical in its_giving_v2.py.
+PREVIEW_KEYS = {
+    "time_out": "1", "heart": "2", "cover_nose": "3", "crashing_out": "4",
+    "dance": "5", "nose_closed": "6", "flirty": "7", "hand_up": "8",
+    "tongue_out": "9", "open_mouth": "0", "disgusted": "-",
+    "talking_to_wall": "=", "suspicious": "[", "spin": "]",
+}
 
 FACE_SCALE = 2.0
 HOLD_FRAMES = 10
@@ -53,6 +61,14 @@ MODELS = {
     "pose_landmarker_lite.task": "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
 }
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def pose_for_key(key, poses=None):
+    """Pose bound to preview key `key`, or None if the key is free or its pose is gone."""
+    for pose, bound in PREVIEW_KEYS.items():
+        if bound == key:
+            return pose if pose in (POSES if poses is None else poses) else None
+    return None
 
 
 def ensure_models():
@@ -498,8 +514,10 @@ def main():
                 break
             if key == ord("d"):
                 show_hud = not show_hud
-            elif 0 < key < 256 and chr(key) in TEST_KEYS:
-                forced, forced_until = POSES[TEST_KEYS.index(chr(key))], now + 2.0
+            elif 0 < key < 256:
+                pose = pose_for_key(chr(key))
+                if pose is not None:
+                    forced, forced_until = pose, now + 2.0
     finally:
         cap.release()
         face_det.close()

@@ -97,22 +97,25 @@ someone who likes you first.
 
 ## The reactions
 
-| pose | do this |
-|---|---|
-| `time_out` | referee's T — one hand flat on top, one vertical underneath |
-| `heart` | two hands, index tips together, thumb tips together |
-| `cover_nose` | both hands over your nose and mouth |
-| `crashing_out` | both hands to your head, mouth open |
-| `dance` | both hands up behind your head, mouth closed |
-| `nose_closed` | pinch your nose shut |
-| `flirty` | one index fingertip on your lips |
-| `hand_up` | one open palm up beside your head |
-| `tongue_out` | tongue out, mouth open |
-| `open_mouth` | jaw drops |
-| `disgusted` | scrunch your nose, or brows down and frown |
-| `talking_to_wall` | hands in frame, gesturing away |
-| `suspicious` | turn your head and squint |
-| `spin` | leave the frame entirely |
+| pose | key | do this |
+|---|---|---|
+| `time_out` | `1` | referee's T — one hand flat on top, one vertical underneath |
+| `heart` | `2` | two hands, index tips together, thumb tips together |
+| `cover_nose` | `3` | both hands over your nose and mouth |
+| `crashing_out` | `4` | both hands to your head, mouth open |
+| `dance` | `5` | both hands up behind your head, mouth closed |
+| `nose_closed` | `6` | pinch your nose shut |
+| `flirty` | `7` | one index fingertip on your lips |
+| `hand_up` | `8` | one open palm up beside your head |
+| `tongue_out` | `9` | tongue out, mouth open |
+| `open_mouth` | `0` | jaw drops |
+| `disgusted` | `-` | scrunch your nose, or brows down and frown |
+| `talking_to_wall` | `=` | hands in frame, gesturing away |
+| `suspicious` | `[` | turn your head and squint |
+| `spin` | `]` | leave the frame entirely |
+
+Each key forces that reaction on screen for two seconds, which is the quickest
+way to check a meme sits right.
 
 Assets live in `assets/`, named after the pose — `heart.jpeg`, `spin.gif`.
 Swap in your own by dropping a file with the right name; JPEG, PNG and animated
@@ -134,10 +137,16 @@ right on your head.
 
 **1.** Drop `assets/thinking.png` in place.
 
-**2.** Add the name to `POSES`. The list is checked top to bottom and the first
-match wins, so put it above anything it might be mistaken for.
+**2.** Add the name to `POSES`. The list is the set of reactions the asset loader
+and the display loop work through, not a priority order, so the new name can go
+anywhere. Leave the existing names alone.
 
-**3.** Add a branch to `decide()`:
+**3.** Add a branch to `decide()`. That function is the priority order: it walks
+its branches in the order they are written and returns the first match, so put
+the new rule above any existing rule it could be mistaken for, and below any rule
+that should win over it. `POSES` does not decide this.
+
+For example:
 
 ```python
     for h in hands:
@@ -158,15 +167,22 @@ If your pose needs an expression channel that isn't measured yet, add it to `Z`,
 `FLOOR` and `measure()`, then put it in `draw_hud()` - you can't tune a number
 you can't see.
 
+**5.** Optional: give it a preview key. Add the pose to `PREVIEW_KEYS` in both
+`its_giving.py` and `its_giving_v2.py`, using a key nothing else has. A pose with
+no entry has no force-show key and otherwise behaves normally, so you only need
+this if you want to try the meme without performing the pose.
+
 ### Two gotchas
 
-`TEST_KEYS` has one key per pose, matched by position. Adding a fifteenth pose
-is fine (it just gets no test key), but removing one without removing a key
-crashes when that key is pressed.
+Preview keys live in `PREVIEW_KEYS` and are bound to a pose by name, never by
+position in `POSES`. Reordering the list, adding a pose without a key, or
+removing a pose leaves every other key where it was, and a key whose pose is gone
+does nothing when pressed. Keep the dict identical in both files; the tests check
+that and check the fourteen existing bindings.
 
-If a new pose never fires, check the `POSES` order before you touch any
-threshold. Something earlier matching first is the usual cause, and lowering
-`Z` can't fix it.
+If a new pose never fires, look at where its branch sits in `decide()`, not at
+`POSES`. An earlier branch matching first is the usual cause, and lowering `Z`
+can't fix it.
 
 ---
 
@@ -245,12 +261,13 @@ calibration.json   your neutral face (made by --calibrate, gitignored)
 requirements.txt   pinned on purpose — read the comments before changing them
 assets/            the memes, named after their pose
 models/            MediaPipe .task files (downloaded on first run)
+tests/             headless checks, no camera needed: python -m unittest discover -s tests
 ```
 
 Inside the file: `POSES` / `Z` / `FLOOR` / `ARM` is the tuning block,
-`Baseline` and `run_calibration()` are the seven-second sit-still, `measure()`
-turns a face into sigma-above-your-neutral, and `decide()` is the ordered pose
-checks.
+`PREVIEW_KEYS` binds a force-show key to a pose by name, `Baseline` and
+`run_calibration()` are the seven-second sit-still, `measure()` turns a face into
+sigma-above-your-neutral, and `decide()` is the ordered pose checks.
 
 Want to change **what sets off what**? `decide()`.
 Want to change **how easily it goes off**? `Z`, `FLOOR` and `ARM`.
