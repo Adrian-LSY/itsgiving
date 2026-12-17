@@ -56,21 +56,21 @@ def make_hand(wrist, angle, palm=True, right_side=True, width=48.0, palm_ratio=0
     up). `palm=False` shows the back of the hand. `right_side` puts the hand
     where a right hand lies in a shrug; the left hand is its mirror image.
     `palm_ratio` is the palm length as a fraction of its width, so a value below
-    PALM_FLAT is a hand lying flat and pointing away from the lens.
+    PALM_FLAT is a hand lying flat and pointing away from the lens. `finger`
+    scales the finger length past the knuckles.
     """
     fingers = rotate(np.array([1.0, 0.0]), angle)
-    index_side = rotate(np.array([-SQRT_HALF, SQRT_HALF]), angle)
+    # The index side of a palm-to-lens right hand, in the image: with the fingers
+    # pointing right the knuckles run down-and-left, which winds positive, as
+    # MediaPipe reports a real raised right palm.
+    index_side = rotate(np.array([SQRT_HALF, -SQRT_HALF]), angle)
     if not palm:
         index_side = -index_side
-    if not right_side:
-        index_side = np.array([index_side[0], index_side[1]])
     wrist = np.array(wrist[:2], float)
     pts = {}
     for i, (along, across) in LAYOUT.items():
-        u = along * palm_ratio * width + across * width
-        v = across * width
-        pts[i] = wrist + u * fingers + v * index_side
-    pts[8] = wrist + (2.50 * palm_ratio + 1.5 * finger) * width * fingers + 0.54 * width * index_side
+        reach = along if along <= 1.0 else 1.0 + (along - 1.0) * finger
+        pts[i] = wrist + reach * palm_ratio * width * fingers + across * width * index_side
     if not right_side:
         pts = {i: np.array([2 * wrist[0] - p[0], p[1]]) for i, p in pts.items()}
     for i, xy in (overrides or {}).items():
@@ -250,8 +250,8 @@ class PalmUpGeometryTest(unittest.TestCase):
                 upright = hands_from(program, shake_hands(palm_ratio=1.05)[:1])[0]
                 self.assertTrue(flat_up.flat)
                 self.assertFalse(upright.flat)
-                self.assertLess(flat_up.winding, 0)       # right of the face, palm to the lens
-                self.assertGreater(flat_down.winding, 0)  # right of the face, back to the lens
+                self.assertGreater(flat_up.winding, 0)    # right of the face, palm to the lens
+                self.assertLess(flat_down.winding, 0)     # right of the face, back to the lens
                 self.assertTrue(program.palm_up(flat_up, 320.0))
                 self.assertFalse(program.palm_up(flat_down, 320.0))
                 self.assertFalse(program.palm_up(upright, 320.0))

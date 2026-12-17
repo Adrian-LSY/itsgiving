@@ -479,8 +479,9 @@ def palm_up(hand, centre_x):
     The winding says which face of the hand is towards the lens, but its sign
     depends on which hand it is. Hands in a shrug sit on their own side of the
     body, so the centre line of the face names the side: a hand to the right of
-    it winds negative when its palm faces up, one to its left winds positive,
-    and the back of the hand is the other way round.
+    it winds positive when its palm faces up, one to its left winds negative,
+    and the back of the hand is the other way round. Those signs were measured
+    on real MediaPipe landmarks (see the comment above the return), not derived.
 
     The frame is mirrored before detection, which reverses both the winding and
     the side, so --no-flip needs no separate case. MediaPipe's handedness label
@@ -490,7 +491,11 @@ def palm_up(hand, centre_x):
     if not hand.flat or hand.winding == 0:
         return False
     right_of_centre = hand.palm[0] >= centre_x
-    return (hand.winding > 0) != right_of_centre
+    # Measured on assets/hand_up.jpeg through the bundled hand and face models:
+    # the raised right palm, right of the face once the frame is flipped as the
+    # app feeds it, gives a positive winding (and a negative one on the
+    # unflipped frame, where the same hand sits left of the face).
+    return (hand.winding > 0) == right_of_centre
 
 
 class Body:
