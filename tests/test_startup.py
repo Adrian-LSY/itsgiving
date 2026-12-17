@@ -116,7 +116,7 @@ def headless(module, camera, vcam=None, face=None, hand=None, pose=None, key=Non
         patch(mock.patch.object(module, "HERE", tmp))
         patch(mock.patch.object(module, "ensure_models", lambda: MODEL_PATHS))
         patch(mock.patch.object(module, "preflight", lambda path: None))
-        patch(mock.patch.object(module, "load_asset", lambda name: object()))
+        patch(mock.patch.object(module, "load_assets", lambda poses: dict.fromkeys(poses, object())))
         patch(mock.patch.object(module, "open_virtual_camera", lambda width, height: vcam))
         patch(mock.patch.object(module.cv2, "VideoCapture", capture))
         patch(mock.patch.object(module.cv2, "imshow", lambda *args, **kwargs: None))
