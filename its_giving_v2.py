@@ -9,7 +9,7 @@ Seven seconds of calibration; see README.md.
   python its_giving_v2.py --calibrate
   python its_giving_v2.py [--camera 1] [--no-vcam] [--size 640x480] [--no-flip]
 
-Keys:  q quit   d toggle HUD   c recalibrate   1-8 0 = ] force-show a pose
+Keys:  q quit   d toggle HUD   c recalibrate   1-9 0 = ] force-show a pose
 """
 import argparse
 import json
@@ -31,10 +31,13 @@ from mediapipe.tasks.python import vision
 
 from meme_placement import place_meme
 from reaction_assets import load_assets
-from reaction_keys import pose_for_key
+from reaction_keys import pose_for_key, show_seconds
 
 POSES = ["time_out", "heart", "cover_nose", "crashing_out", "dance", "nose_closed", "flirty", "dont_know",
-         "open_mouth", "talking_to_wall", "spin"]
+         "open_mouth", "talking_to_wall", "spin", "subway_surfers"]
+
+# subway_surfers is key-only: KEY_ONLY in reaction_keys.py, so it needs no
+# decide() branch and no ARM entry, and no gesture can bring it up.
 
 HOLD_FRAMES = 10
 ARM = {
@@ -629,7 +632,7 @@ def draw_hud(img, shown, raw, d, face, hands, body, base):
           if base.generic else
           f"calibrated {base.made} on {base.samples} frames   (s = sigma above your neutral)"),
          (0, 140, 255) if base.generic else (200, 200, 200)),
-        ("keys: q quit  d hud  c recalibrate  1-8 0 = ] test poses", (0, 255, 0)),
+        ("keys: q quit  d hud  c recalibrate  1-9 0 = ] test poses", (0, 255, 0)),
     ]
     for i, (t, colour) in enumerate(lines):
         y = 24 + 22 * i
@@ -661,7 +664,7 @@ def main(argv=None):
         print(f"Camera {args.camera}: {W}x{H}")
 
         clock = Clock()
-        window = "it's giving v2  (q quit, d HUD, c recalibrate, 1-8 0 = ] test)"
+        window = "it's giving v2  (q quit, d HUD, c recalibrate, 1-9 0 = ] test)"
 
         if args.calibrate:
             face_det = resources.own(vision.FaceLandmarker.create_from_options(vision.FaceLandmarkerOptions(
@@ -689,7 +692,7 @@ def main(argv=None):
         forced, forced_until = None, 0.0
         sm_center, sm_h = np.array([W / 2, H / 2], np.float32), H * 0.45
         sm_brow = H * 0.55
-        print("Running. Focus the preview window: q quit, d HUD, c recalibrate, 1-8 0 = ] test a pose")
+        print("Running. Focus the preview window: q quit, d HUD, c recalibrate, 1-9 0 = ] test a pose")
 
         while True:
             ok, frame = cap.read()
@@ -775,7 +778,8 @@ def main(argv=None):
             elif 0 < key < 256:
                 pose = pose_for_key(chr(key), POSES)
                 if pose is not None:
-                    forced, forced_until = pose, now + 2.0
+                    forced, forced_until = pose, now + show_seconds(pose, assets[pose].total)
+                    shown, shown_since = pose, now
     finally:
         resources.close()
         cv2.destroyAllWindows()

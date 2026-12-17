@@ -15,15 +15,16 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import its_giving
 import its_giving_v2
-from reaction_keys import PREVIEW_KEYS, pose_for_key
+from reaction_assets import find_asset_file
+from reaction_keys import KEY_ONLY, PREVIEW_KEYS, pose_for_key, show_seconds
 
 PROGRAMS = (its_giving, its_giving_v2)
 
-# The eleven bindings as they stand; `9`, `-` and `[` were freed by the removal.
+# The twelve bindings as they stand; `-` and `[` are free.
 EXPECTED_BINDINGS = {
     "time_out": "1", "heart": "2", "cover_nose": "3", "crashing_out": "4",
     "dance": "5", "nose_closed": "6", "flirty": "7", "dont_know": "8",
-    "open_mouth": "0", "talking_to_wall": "=", "spin": "]",
+    "subway_surfers": "9", "open_mouth": "0", "talking_to_wall": "=", "spin": "]",
 }
 
 
@@ -88,6 +89,42 @@ class PreviewKeys(unittest.TestCase):
                     for key in EXPECTED_BINDINGS.values():
                         pose = program.pose_for_key(key, poses)
                         self.assertTrue(pose is None or pose in poses)
+
+
+class KeyOnlyTest(unittest.TestCase):
+    """A key-only reaction is in POSES, bound to a key, and has no gesture."""
+
+    def test_subway_surfers_is_key_only_in_both_entry_points(self):
+        self.assertIn("subway_surfers", KEY_ONLY)
+        for program in PROGRAMS:
+            with self.subTest(program=program.__name__):
+                self.assertIn("subway_surfers", program.POSES)
+                self.assertNotIn("subway_surfers", program.ARM)
+                self.assertEqual(program.pose_for_key("9", program.POSES), "subway_surfers")
+
+    def test_every_key_only_reaction_has_an_image(self):
+        for pose in KEY_ONLY:
+            with self.subTest(pose=pose):
+                self.assertIsNotNone(find_asset_file(pose))
+
+
+class ShowTimeTest(unittest.TestCase):
+
+    def test_a_key_only_clip_plays_its_whole_loop(self):
+        self.assertAlmostEqual(show_seconds("subway_surfers", 5000), 5.0)
+
+    def test_a_short_key_only_clip_keeps_the_two_second_minimum(self):
+        self.assertAlmostEqual(show_seconds("subway_surfers", 500), 2.0)
+
+    def test_every_other_reaction_gets_two_seconds(self):
+        for pose in ("heart", "spin", "talking_to_wall", "dont_know"):
+            with self.subTest(pose=pose):
+                self.assertAlmostEqual(show_seconds(pose, 5000), 2.0)
+                self.assertAlmostEqual(show_seconds(pose, 100), 2.0)
+
+    def test_both_entry_points_use_the_shared_rule(self):
+        self.assertIs(its_giving.show_seconds, show_seconds)
+        self.assertIs(its_giving_v2.show_seconds, show_seconds)
 
 
 if __name__ == "__main__":

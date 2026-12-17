@@ -8,7 +8,7 @@ and the frame goes out through a virtual camera. See README.md.
 
   python its_giving.py [--camera 1] [--no-vcam] [--size 640x480] [--no-flip]
 
-Keys:  q quit   d toggle HUD   1-8 0 = ] force-show a pose
+Keys:  q quit   d toggle HUD   1-9 0 = ] force-show a pose
 """
 import argparse
 import os
@@ -27,10 +27,13 @@ from mediapipe.tasks.python import vision
 
 from meme_placement import place_meme
 from reaction_assets import load_assets
-from reaction_keys import pose_for_key
+from reaction_keys import pose_for_key, show_seconds
 
 POSES = ["time_out", "heart", "cover_nose", "crashing_out", "dance", "nose_closed", "flirty", "dont_know",
-         "open_mouth", "talking_to_wall", "spin"]
+         "open_mouth", "talking_to_wall", "spin", "subway_surfers"]
+
+# subway_surfers is key-only: KEY_ONLY in reaction_keys.py, so it needs no
+# decide() branch and no ARM entry, and no gesture can bring it up.
 
 HOLD_FRAMES = 10
 ARM = {
@@ -381,7 +384,7 @@ def draw_hud(img, shown, raw, d, face, hands, body):
         f"showing: {shown or '-'}   raw: {raw or '-'}   hands: {d.get('hands', 0)}   elbows up: {'Y' if d.get('elbows_up') else 'n'}",
         f"palm {palms or '--'}  up below {T['palm_up']:+.2f}",
         f"jaw {d.get('jaw', 0):.2f}  gesture {d.get('gesture', 0):.3f}",
-        "keys: q quit  d hud  1-8 0 = ] test poses",
+        "keys: q quit  d hud  1-9 0 = ] test poses",
     ]
     for i, t in enumerate(lines):
         y = 24 + 22 * i
@@ -417,7 +420,7 @@ def main(argv=None):
         sm_center, sm_h = np.array([W / 2, H / 2], np.float32), H * 0.45
         sm_brow = H * 0.55
         t_start, last_ts = time.monotonic(), -1
-        print("Running. Focus the preview window: q quit, d HUD, 1-8 0 = ] test a pose")
+        print("Running. Focus the preview window: q quit, d HUD, 1-9 0 = ] test a pose")
 
         while True:
             ok, frame = cap.read()
@@ -482,7 +485,7 @@ def main(argv=None):
             if show_hud:
                 preview = frame.copy()
                 draw_hud(preview, shown, raw, dbg, face, hands, body)
-            cv2.imshow("Reaction Cam  (q quit, d HUD, 1-8 0 = ] test)", preview)
+            cv2.imshow("Reaction Cam  (q quit, d HUD, 1-9 0 = ] test)", preview)
             key = cv2.waitKey(1) & 0xFF
             if key == ord("q"):
                 break
@@ -491,7 +494,8 @@ def main(argv=None):
             elif 0 < key < 256:
                 pose = pose_for_key(chr(key), POSES)
                 if pose is not None:
-                    forced, forced_until = pose, now + 2.0
+                    forced, forced_until = pose, now + show_seconds(pose, assets[pose].total)
+                    shown, shown_since = pose, now
     finally:
         resources.close()
         cv2.destroyAllWindows()

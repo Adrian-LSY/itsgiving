@@ -172,8 +172,9 @@ class FakeDetector:
 
 
 class FakeAsset:
-    def __init__(self, aspect=1.5):
+    def __init__(self, aspect=1.5, total=100):
         self.aspect = aspect
+        self.total = total  # one still frame's 100 ms, as a loaded still gives
 
     def frame_at(self, ms):
         return 0
