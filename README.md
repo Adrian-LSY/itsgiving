@@ -75,24 +75,20 @@ baseline rather than failing; run `--calibrate` again to replace it.
 
 ### Upgrading with a calibration you already have
 
-Older versions shipped a `calibration.json` in the repository. That file was
-never yours — it was generated data that happened to be committed — and it is
-no longer tracked. Your own calibration is untouched by that, but a checkout
-that has one should carry it across the update:
+If you calibrated before updating and your checkout still tracks
+`calibration.json`, back it up before updating. These commands preserve a
+locally modified calibration and restore it after Git stops tracking the file.
 
 ```bash
-cp calibration.json calibration.json.bak   # your baseline, kept
-git pull
-mv calibration.json.bak calibration.json   # now untracked and ignored
+backup=$(mktemp)
+cp calibration.json "$backup" &&
+  git restore --source=HEAD --staged --worktree -- calibration.json &&
+  git pull --ff-only &&
+  mv "$backup" calibration.json
 ```
 
-If `git pull` stops with "Your local changes to the following files would be
-overwritten", that is git protecting the file you calibrated: copy it aside as
-above, pull, then move it back. A `calibration.json` you have not touched since
-cloning is the shipped one, and losing it costs nothing.
-
-The file format has not changed, so a calibration saved by an earlier version
-still loads.
+If the update stops, your calibration is still at the path in `$backup`.
+The file format stays the same.
 
 ---
 
@@ -129,27 +125,31 @@ someone who likes you first.
 
 ## The reactions
 
-| pose | do this |
-|---|---|
-| `time_out` | referee's T — one hand flat on top, one vertical underneath |
-| `heart` | two hands, index tips together, thumb tips together |
-| `cover_nose` | both hands over your nose and mouth |
-| `crashing_out` | both hands to your head, mouth open |
-| `dance` | both hands up behind your head, mouth closed |
-| `nose_closed` | pinch your nose shut |
-| `flirty` | one index fingertip on your lips |
-| `hand_up` | one open palm up beside your head |
-| `tongue_out` | tongue out, mouth open |
-| `open_mouth` | jaw drops |
-| `disgusted` | scrunch your nose, or brows down and frown |
-| `talking_to_wall` | hands in frame, gesturing away |
-| `suspicious` | turn your head and squint |
-| `spin` | leave the frame entirely |
+| pose | key | do this |
+|---|---|---|
+| `time_out` | `1` | referee's T — one hand flat on top, one vertical underneath |
+| `heart` | `2` | two hands, index tips together, thumb tips together |
+| `cover_nose` | `3` | both hands over your nose and mouth |
+| `crashing_out` | `4` | both hands to your head, mouth open |
+| `dance` | `5` | both hands up behind your head, mouth closed |
+| `nose_closed` | `6` | pinch your nose shut |
+| `flirty` | `7` | one index fingertip on your lips |
+| `hand_up` | `8` | one open palm up beside your head |
+| `tongue_out` | `9` | tongue out, mouth open |
+| `open_mouth` | `0` | jaw drops |
+| `disgusted` | `-` | scrunch your nose, or brows down and frown |
+| `talking_to_wall` | `=` | hands in frame, gesturing away |
+| `suspicious` | `[` | turn your head and squint |
+| `spin` | `]` | leave the frame entirely |
+
+Each key forces that reaction on screen for two seconds, which is the quickest
+way to check a meme sits right.
 
 Assets live in `assets/`, named after the pose — `heart.jpeg`, `spin.gif`.
 Swap in your own by dropping a file with the right name; JPEG, PNG and animated
 GIF all work, alpha channels composite properly, and GIF frame timings are read
-from the file. A missing asset gets you a red placeholder, not a crash.
+from the file. A missing asset, or one that won't decode, gets you a red
+placeholder and a line in the console, not a crash.
 
 ---
 ## Making it yours
@@ -158,18 +158,40 @@ from the file. A missing asset gets you a red placeholder, not a crash.
 
 Drop a file in `assets/` named after the pose — `heart.png` replaces the heart
 reaction. JPEG, PNG and animated GIF all work; transparency composites properly
-and GIF timings are read from the file. A `something_` prefix is ignored, so
-`2019_heart.jpeg` still counts. Press that pose's test key to check it sits
-right on your head.
+and GIF timings are read from the file. Press that pose's test key to check it
+sits right on your head.
+
+Both scripts pick the file the same way, and the rules are short:
+
+- The filename stem has to be the pose ID (`heart.png`) or end in `_` plus the
+  pose ID (`2019_heart.jpeg`, so a `something_` prefix is ignored). Only `.jpg`,
+  `.jpeg`, `.png` and `.gif` count, and a subfolder is never picked.
+- An exact name beats a prefixed one, always. `2019_heart.png` can't shadow
+  `heart.png`.
+- Among exact names — or among prefixed names, if that's all you have — the
+  most recently modified file wins. Dropping `heart.png` next to the bundled
+  `heart.jpeg` puts the PNG on screen, whichever extension you arrived with.
+- If two candidates have the same modification time, as they do straight after
+  a fresh checkout, the order is `.png`, then `.gif`, then `.jpg`, then
+  `.jpeg`. That keeps the `heart.png` swap working even on a filesystem with
+  coarse timestamps.
+- If the winning file can't be read, the console says so and that pose shows
+  the red placeholder. Delete the file, or fix it, to get the reaction back.
 
 ### Adding a pose
 
 **1.** Drop `assets/thinking.png` in place.
 
-**2.** Add the name to `POSES`. The list is checked top to bottom and the first
-match wins, so put it above anything it might be mistaken for.
+**2.** Add the name to `POSES`. The list is the set of reactions the asset loader
+and the display loop work through, not a priority order, so the new name can go
+anywhere. Leave the existing names alone.
 
-**3.** Add a branch to `decide()`:
+**3.** Add a branch to `decide()`. That function is the priority order: it walks
+its branches in the order they are written and returns the first match, so put
+the new rule above any existing rule it could be mistaken for, and below any rule
+that should win over it. `POSES` does not decide this.
+
+For example:
 
 ```python
     for h in hands:
@@ -190,15 +212,20 @@ If your pose needs an expression channel that isn't measured yet, add it to `Z`,
 `FLOOR` and `measure()`, then put it in `draw_hud()` - you can't tune a number
 you can't see.
 
+**5.** Optional: give it a preview key. Give the pose an unused key in `reaction_keys.py`. Both entry points use that mapping. A pose with
+no entry has no force-show key and otherwise behaves normally, so you only need
+this if you want to try the meme without performing the pose.
+
 ### Two gotchas
 
-`TEST_KEYS` has one key per pose, matched by position. Adding a fifteenth pose
-is fine (it just gets no test key), but removing one without removing a key
-crashes when that key is pressed.
+Preview keys live in `reaction_keys.py` and are bound to a pose by name, never by
+position in `POSES`. Reordering the list, adding a pose without a key, or
+removing a pose leaves every other key where it was, and a key whose pose is gone
+does nothing when pressed. The tests check the fourteen existing bindings.
 
-If a new pose never fires, check the `POSES` order before you touch any
-threshold. Something earlier matching first is the usual cause, and lowering
-`Z` can't fix it.
+If a new pose never fires, look at where its branch sits in `decide()`, not at
+`POSES`. An earlier branch matching first is the usual cause, and lowering `Z`
+can't fix it.
 
 ---
 
@@ -277,15 +304,16 @@ requirements.txt   pinned on purpose — read the comments before changing them
 tests/             headless tests for calibration storage
 assets/            the memes, named after their pose
 models/            MediaPipe .task files (downloaded on first run)
+tests/             headless checks, no camera needed: python -m unittest discover -s tests
 ```
 
 `calibration.json` appears beside the scripts once you run `--calibrate`. It is
 yours, it stays local, and git ignores it.
 
 Inside the file: `POSES` / `Z` / `FLOOR` / `ARM` is the tuning block,
-`Baseline` and `run_calibration()` are the seven-second sit-still, `measure()`
-turns a face into sigma-above-your-neutral, and `decide()` is the ordered pose
-checks.
+`PREVIEW_KEYS` binds a force-show key to a pose by name, `Baseline` and
+`run_calibration()` are the seven-second sit-still, `measure()` turns a face into
+sigma-above-your-neutral, and `decide()` is the ordered pose checks.
 
 Want to change **what sets off what**? `decide()`.
 Want to change **how easily it goes off**? `Z`, `FLOOR` and `ARM`.

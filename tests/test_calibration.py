@@ -161,7 +161,7 @@ class LoadFallbackTest(unittest.TestCase):
                     '{"version": 1, "mean": {"jawOpen": %s}, "sigma": {"jawOpen": 0.03}}' % value)
 
     def test_non_finite_means(self):
-        for value in ("NaN", "Infinity", "-Infinity", "1e999"):
+        for value in ("NaN", "Infinity", "-Infinity", "1e999", str(10 ** 400)):
             with self.subTest(value=value):
                 self.assert_generic(
                     '{"version": 1, "mean": {"jawOpen": %s}, "sigma": {"jawOpen": 0.03}}' % value)

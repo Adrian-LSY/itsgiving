@@ -13,6 +13,7 @@ Keys:  q quit   d toggle HUD   1-9 0 - = [ ] force-show a pose
 import argparse
 import os
 import platform
+import re
 import subprocess
 import sys
 import time
@@ -24,9 +25,11 @@ import mediapipe as mp
 from mediapipe.tasks import python as mp_tasks
 from mediapipe.tasks.python import vision
 
+from reaction_assets import load_assets
+from reaction_keys import pose_for_key
+
 POSES = ["time_out", "heart", "cover_nose", "crashing_out", "dance", "nose_closed", "flirty", "hand_up",
          "tongue_out", "open_mouth", "disgusted", "talking_to_wall", "suspicious", "spin"]
-TEST_KEYS = "1234567890-=[]"
 
 FACE_SCALE = 2.0
 HOLD_FRAMES = 10
@@ -53,6 +56,88 @@ MODELS = {
     "pose_landmarker_lite.task": "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
 }
 HERE = os.path.dirname(os.path.abspath(__file__))
+SIZE_RE = re.compile(r"^(\d+)\s*[xX]\s*(\d+)$")
+
+
+class Shutdown:
+    """Everything startup opens, released once and newest first, however it ends."""
+
+    def __init__(self):
+        self._resources = []
+
+    def own(self, resource, method="close"):
+        """Track an opened resource and hand it back, so calls can be wrapped inline."""
+        if resource is not None:
+            self._resources.append((resource, method))
+        return resource
+
+    def close(self):
+        while self._resources:
+            resource, method = self._resources.pop()
+            closer = getattr(resource, method, None) or getattr(resource, "release", None)
+            if closer is not None:
+                try:
+                    closer()
+                except Exception:
+                    pass
+
+
+def size_arg(value):
+    """Parse a WIDTHxHEIGHT capture size, refusing malformed and non-positive ones."""
+    match = SIZE_RE.match(value.strip())
+    if match is None:
+        raise argparse.ArgumentTypeError(f"expected WIDTHxHEIGHT such as 1280x720, got {value!r}")
+    width, height = int(match.group(1)), int(match.group(2))
+    if width <= 0 or height <= 0:
+        raise argparse.ArgumentTypeError(f"width and height must be positive, got {value!r}")
+    return width, height
+
+
+def parse_args(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--camera", type=int, default=0, help="webcam index (try 1 if 0 is your iPhone)")
+    ap.add_argument("--no-vcam", action="store_true", help="preview only; don't start the virtual camera")
+    ap.add_argument("--skip-check", action="store_true", help="skip the MediaPipe startup check")
+    ap.add_argument("--size", type=size_arg, default=(1280, 720), metavar="WxH",
+                    help="capture size, e.g. 1280x720 or 640x480 (lower = faster)")
+    ap.add_argument("--no-flip", action="store_true", help="don't mirror the image")
+    return ap.parse_args(argv)
+
+
+def open_camera(index, size):
+    """Open the webcam and ask for the requested capture size."""
+    cap = cv2.VideoCapture(index)
+    try:
+        if cap.isOpened():
+            cap.set(cv2.CAP_PROP_FRAME_WIDTH, size[0])
+            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, size[1])
+    except Exception:
+        cap.release()
+        raise
+    return cap
+
+
+def startup_frame(cap, attempts=5):
+    """Read up to `attempts` warm-up frames; return the last one, or None if a read fails."""
+    frame = None
+    for _ in range(attempts):
+        ok, grabbed = cap.read()
+        if not ok:
+            return None
+        frame = grabbed
+    return frame
+
+
+def open_virtual_camera(width, height):
+    """Start the virtual camera, or fall back to preview-only when it will not open."""
+    try:
+        import pyvirtualcam
+        vcam = pyvirtualcam.Camera(width=width, height=height, fps=30, fmt=pyvirtualcam.PixelFormat.BGR)
+    except Exception as e:
+        print(f"Virtual camera unavailable ({e}). Preview-only.")
+        return None
+    print(f"Virtual camera: '{vcam.device}'  <- pick this camera in Zoom / Meet")
+    return vcam
 
 
 def ensure_models():
@@ -96,94 +181,18 @@ def preflight(model_path):
     sys.exit(1)
 
 
-def build_detectors(model_paths):
-    face = vision.FaceLandmarker.create_from_options(vision.FaceLandmarkerOptions(
+def build_detectors(model_paths, track=lambda detector: detector):
+    """Open each detector, handing it to `track` as soon as it exists so a later failure closes it."""
+    face = track(vision.FaceLandmarker.create_from_options(vision.FaceLandmarkerOptions(
         base_options=mp_tasks.BaseOptions(model_asset_path=model_paths["face_landmarker.task"]),
-        running_mode=vision.RunningMode.VIDEO, num_faces=1, output_face_blendshapes=True))
-    hand = vision.HandLandmarker.create_from_options(vision.HandLandmarkerOptions(
+        running_mode=vision.RunningMode.VIDEO, num_faces=1, output_face_blendshapes=True)))
+    hand = track(vision.HandLandmarker.create_from_options(vision.HandLandmarkerOptions(
         base_options=mp_tasks.BaseOptions(model_asset_path=model_paths["hand_landmarker.task"]),
-        running_mode=vision.RunningMode.VIDEO, num_hands=2))
-    pose = vision.PoseLandmarker.create_from_options(vision.PoseLandmarkerOptions(
+        running_mode=vision.RunningMode.VIDEO, num_hands=2)))
+    pose = track(vision.PoseLandmarker.create_from_options(vision.PoseLandmarkerOptions(
         base_options=mp_tasks.BaseOptions(model_asset_path=model_paths["pose_landmarker_lite.task"]),
-        running_mode=vision.RunningMode.VIDEO, num_poses=1))
+        running_mode=vision.RunningMode.VIDEO, num_poses=1)))
     return face, hand, pose
-
-
-class Asset:
-    """One reaction: a list of BGRA frames plus per-frame durations (ms) for GIFs."""
-
-    def __init__(self, frames, durations):
-        self.frames = frames
-        self.durations = durations
-        self.cum = np.cumsum(durations)
-        self.total = int(self.cum[-1])
-        h, w = frames[0].shape[:2]
-        self.aspect = w / h
-        self._cache = {}
-
-    def frame_at(self, ms):
-        if len(self.frames) == 1:
-            return 0
-        return int(np.searchsorted(self.cum, ms % self.total, side="right"))
-
-    def scaled(self, idx, height):
-        key = (idx, height)
-        if key not in self._cache:
-            if len(self._cache) > 64:
-                self._cache.clear()
-            w = max(1, int(round(height * self.aspect)))
-            self._cache[key] = cv2.resize(self.frames[idx], (w, height), interpolation=cv2.INTER_AREA)
-        return self._cache[key]
-
-
-def to_bgra(img):
-    if img.ndim == 2:
-        return cv2.cvtColor(img, cv2.COLOR_GRAY2BGRA)
-    if img.shape[2] == 3:
-        return cv2.cvtColor(img, cv2.COLOR_BGR2BGRA)
-    return img
-
-
-def placeholder(label):
-    img = np.zeros((300, 300, 4), np.uint8)
-    cv2.circle(img, (150, 150), 140, (0, 0, 255, 220), -1)
-    cv2.putText(img, label, (12, 160), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255, 255), 2)
-    return Asset([img], [100])
-
-
-def find_asset_file(pose):
-    adir = os.path.join(HERE, "assets")
-    if not os.path.isdir(adir):
-        return None
-    exts = (".gif", ".png", ".jpg", ".jpeg")
-    for fn in sorted(os.listdir(adir)):
-        stem, ext = os.path.splitext(fn)
-        if ext.lower() in exts and (stem == pose or stem.endswith("_" + pose)):
-            return os.path.join(adir, fn)
-    return None
-
-
-def load_asset(pose):
-    path = find_asset_file(pose)
-    if path is None:
-        print(f"  {pose:16s} missing -> placeholder")
-        return placeholder(pose)
-    frames, durations = [], []
-    if path.lower().endswith(".gif"):
-        from PIL import Image, ImageSequence
-        with Image.open(path) as im:
-            for f in ImageSequence.Iterator(im):
-                frames.append(cv2.cvtColor(np.array(f.convert("RGBA")), cv2.COLOR_RGBA2BGRA))
-                durations.append(max(20, int(f.info.get("duration", 100))))
-    else:
-        img = cv2.imread(path, cv2.IMREAD_UNCHANGED)
-        if img is not None:
-            frames, durations = [to_bgra(img)], [100]
-    if not frames:
-        print(f"  {pose:16s} could not read {os.path.basename(path)} -> placeholder")
-        return placeholder(pose)
-    print(f"  {pose:16s} {os.path.basename(path)}  ({len(frames)} frame{'s' if len(frames) > 1 else ''})")
-    return Asset(frames, durations)
 
 
 def overlay(frame, sprite, x, y):
@@ -377,59 +386,35 @@ def draw_hud(img, shown, raw, d, face, hands, body):
         cv2.putText(img, t, (10, y), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 0), 1)
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--camera", type=int, default=0, help="webcam index (try 1 if 0 is your iPhone)")
-    ap.add_argument("--no-vcam", action="store_true", help="preview only; don't start the virtual camera")
-    ap.add_argument("--skip-check", action="store_true", help="skip the MediaPipe startup check")
-    ap.add_argument("--size", default="1280x720", help="capture size, e.g. 1280x720 or 640x480 (lower = faster)")
-    ap.add_argument("--no-flip", action="store_true", help="don't mirror the image")
-    args = ap.parse_args()
-
-    model_paths = ensure_models()
-    if not args.skip_check:
-        preflight(model_paths["face_landmarker.task"])
-    print("Assets:")
-    assets = {pose: load_asset(pose) for pose in POSES}
-
-    cap = cv2.VideoCapture(args.camera)
-    if cap.isOpened() and "x" in args.size:
-        w, h = args.size.lower().split("x")
-        cap.set(cv2.CAP_PROP_FRAME_WIDTH, int(w))
-        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, int(h))
-    ok, frame = False, None
-    if cap.isOpened():
-        for _ in range(5):
-            ok, frame = cap.read()
-            if not ok:
-                break
-    if not ok:
-        sys.exit(f"Could not read from camera {args.camera}.\n"
-                 "  - try --camera 1\n"
-                 "  - System Settings > Privacy & Security > Camera: allow your terminal app, then re-run")
-    H, W = frame.shape[:2]
-    print(f"Camera {args.camera}: {W}x{H}")
-
-    vcam = None
-    if not args.no_vcam:
-        try:
-            import pyvirtualcam
-            vcam = pyvirtualcam.Camera(width=W, height=H, fps=30, fmt=pyvirtualcam.PixelFormat.BGR)
-            print(f"Virtual camera: '{vcam.device}'  <- pick this camera in Zoom / Meet")
-        except Exception as e:
-            print(f"Virtual camera unavailable ({e}). Preview-only.")
-
-    face_det, hand_det, pose_det = build_detectors(model_paths)
-    motion = Motion()
-    shown, hold, show_hud = None, 0, True
-    arm = {p: 0 for p in POSES}
-    shown_since = 0.0
-    forced, forced_until = None, 0.0
-    sm_center, sm_h = np.array([W / 2, H / 2], np.float32), H * 0.45
-    t_start, last_ts = time.monotonic(), -1
-    print("Running. Focus the preview window: q quit, d HUD, 1-9 0 - = [ ] test a pose")
-
+def main(argv=None):
+    args = parse_args(argv)
+    resources = Shutdown()
     try:
+        model_paths = ensure_models()
+        if not args.skip_check:
+            preflight(model_paths["face_landmarker.task"])
+        assets = load_assets(POSES)
+
+        cap = resources.own(open_camera(args.camera, args.size), "release")
+        frame = startup_frame(cap)
+        if frame is None:
+            sys.exit(f"Could not read from camera {args.camera}.\n"
+                     "  - try --camera 1\n"
+                     "  - System Settings > Privacy & Security > Camera: allow your terminal app, then re-run")
+        H, W = frame.shape[:2]
+        print(f"Camera {args.camera}: {W}x{H}")
+
+        vcam = resources.own(open_virtual_camera(W, H)) if not args.no_vcam else None
+        face_det, hand_det, pose_det = build_detectors(model_paths, resources.own)
+        motion = Motion()
+        shown, hold, show_hud = None, 0, True
+        arm = {p: 0 for p in POSES}
+        shown_since = 0.0
+        forced, forced_until = None, 0.0
+        sm_center, sm_h = np.array([W / 2, H / 2], np.float32), H * 0.45
+        t_start, last_ts = time.monotonic(), -1
+        print("Running. Focus the preview window: q quit, d HUD, 1-9 0 - = [ ] test a pose")
+
         while True:
             ok, frame = cap.read()
             if not ok:
@@ -498,15 +483,12 @@ def main():
                 break
             if key == ord("d"):
                 show_hud = not show_hud
-            elif 0 < key < 256 and chr(key) in TEST_KEYS:
-                forced, forced_until = POSES[TEST_KEYS.index(chr(key))], now + 2.0
+            elif 0 < key < 256:
+                pose = pose_for_key(chr(key), POSES)
+                if pose is not None:
+                    forced, forced_until = pose, now + 2.0
     finally:
-        cap.release()
-        face_det.close()
-        hand_det.close()
-        pose_det.close()
-        if vcam:
-            vcam.close()
+        resources.close()
         cv2.destroyAllWindows()
 
 
