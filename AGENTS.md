@@ -7,9 +7,9 @@ meeting app.
 
 ## Run and check
 
-- Use Python 3.11 or 3.12. Install with `python -m pip install -r requirements.txt`
-  in a virtual environment. Keep the MediaPipe, NumPy, OpenCV and protobuf
-  constraints together. The repository pins them for macOS compatibility.
+- Use Python 3.15. Create a virtual environment with `uv venv --python 3.15`
+  and install with `uv pip install -r requirements.txt`. On macOS, the
+  pyvirtualcam source build uses the Xcode Command Line Tools.
 - Run `python its_giving_v2.py --no-vcam` for a webcam preview.
   Run `python its_giving_v2.py --calibrate` to record a neutral baseline.
 - `its_giving.py` is the original fixed-threshold entry point.

@@ -188,7 +188,7 @@ def ensure_models():
 
 
 def preflight(model_path):
-    """Open a detector in a throwaway subprocess: bad macOS builds abort() uncatchably."""
+    """Check detector startup in a subprocess so a native abort stays isolated."""
     code = (
         "import sys\n"
         "from mediapipe.tasks import python as t\n"
@@ -204,14 +204,10 @@ def preflight(model_path):
     err = (proc.stderr or "") + (proc.stdout or "")
     print(f"\nMediaPipe cannot start a detector here (python {platform.python_version()}, "
           f"mediapipe {getattr(mp, '__version__', '?')}, exit {proc.returncode}).\n")
-    if "Service is unavailable" in err or "MetalHelper" in err or proc.returncode == -6:
-        print("Cause: mediapipe 0.10.30+ ships macOS wheels that abort on startup.\n"
-              "Fix (Python 3.11 or 3.12) — install the pinned set:\n"
-              "  pip install -r requirements.txt\n"
-              "If you already installed something newer by hand, force it back:\n"
-              '  pip install "mediapipe==0.10.21" "numpy<2" "opencv-python<5" "opencv-contrib-python<5"\n')
-    else:
-        print(err[-1500:])
+    if err.strip():
+        print(err.strip()[-1500:])
+    print("Check the active environment and reinstall the pinned requirements:\n"
+          "  uv pip install -r requirements.txt")
     sys.exit(1)
 
 
