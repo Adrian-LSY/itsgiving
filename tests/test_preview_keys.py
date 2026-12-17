@@ -20,11 +20,12 @@ from reaction_keys import KEY_ONLY, PREVIEW_KEYS, pose_for_key, show_seconds
 
 PROGRAMS = (its_giving, its_giving_v2)
 
-# The twelve bindings as they stand; `-` and `[` are free.
+# The thirteen bindings as they stand; `[` is the only free key left.
 EXPECTED_BINDINGS = {
     "time_out": "1", "heart": "2", "cover_nose": "3", "crashing_out": "4",
     "dance": "5", "nose_closed": "6", "flirty": "7", "dont_know": "8",
-    "subway_surfers": "9", "open_mouth": "0", "talking_to_wall": "=", "spin": "]",
+    "subway_surfers": "9", "open_mouth": "0", "thumbs_up": "-",
+    "talking_to_wall": "=", "spin": "]",
 }
 
 

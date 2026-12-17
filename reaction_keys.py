@@ -3,7 +3,8 @@
 PREVIEW_KEYS = {
     "time_out": "1", "heart": "2", "cover_nose": "3", "crashing_out": "4",
     "dance": "5", "nose_closed": "6", "flirty": "7", "dont_know": "8",
-    "subway_surfers": "9", "open_mouth": "0", "talking_to_wall": "=", "spin": "]",
+    "subway_surfers": "9", "open_mouth": "0", "thumbs_up": "-",
+    "talking_to_wall": "=", "spin": "]",
 }
 
 # Reactions no gesture shows. They stay in POSES so the image loads and the key

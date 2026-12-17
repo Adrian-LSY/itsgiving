@@ -9,7 +9,7 @@ Seven seconds of calibration; see README.md.
   python its_giving_v2.py --calibrate
   python its_giving_v2.py [--camera 1] [--no-vcam] [--size 640x480] [--no-flip]
 
-Keys:  q quit   d toggle HUD   c recalibrate   1-9 0 = ] force-show a pose
+Keys:  q quit   d toggle HUD   c recalibrate   1-9 0 - = ] force-show a pose
 """
 import argparse
 import json
@@ -34,7 +34,7 @@ from reaction_assets import load_assets
 from reaction_keys import KEY_ONLY, pose_for_key, show_seconds
 
 POSES = ["time_out", "heart", "cover_nose", "crashing_out", "dance", "nose_closed", "flirty", "dont_know",
-         "open_mouth", "talking_to_wall", "spin", "subway_surfers"]
+         "open_mouth", "talking_to_wall", "spin", "thumbs_up", "subway_surfers"]
 
 # subway_surfers is key-only: KEY_ONLY in reaction_keys.py, so it needs no
 # decide() branch and no ARM entry, and no gesture can bring it up.
@@ -42,7 +42,7 @@ POSES = ["time_out", "heart", "cover_nose", "crashing_out", "dance", "nose_close
 HOLD_FRAMES = 10
 ARM = {
     "spin": 15, "talking_to_wall": 6, "dance": 6, "crashing_out": 4, "dont_know": 4,
-    "open_mouth": 4,
+    "thumbs_up": 4, "open_mouth": 4,
 }
 
 Z = dict(
@@ -56,6 +56,7 @@ FLOOR = dict(
 T = dict(
     palm_up=-0.55,
     gesture=0.035,
+    gesture_score=0.6,
 )
 
 CALIB_FILE = "calibration.json"
@@ -73,7 +74,7 @@ GENERIC_MEAN = {
 
 MODELS = {
     "face_landmarker.task": "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
-    "hand_landmarker.task": "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
+    "gesture_recognizer.task": "https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task",
     "pose_landmarker_lite.task": "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
 }
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -176,8 +177,8 @@ def ensure_models():
     return paths
 
 
-def preflight(model_path):
-    """Check detector startup in a subprocess so a native abort stays isolated."""
+def preflight(face_path, gesture_path):
+    """Check the face and hand detectors in a subprocess so a native abort stays isolated."""
     code = (
         "import sys\n"
         "from mediapipe.tasks import python as t\n"
@@ -186,8 +187,12 @@ def preflight(model_path):
         "    base_options=t.BaseOptions(model_asset_path=sys.argv[1]),\n"
         "    running_mode=vision.RunningMode.VIDEO, num_faces=1,\n"
         "    output_face_blendshapes=True)).close()\n"
+        "vision.GestureRecognizer.create_from_options(vision.GestureRecognizerOptions(\n"
+        "    base_options=t.BaseOptions(model_asset_path=sys.argv[2]),\n"
+        "    running_mode=vision.RunningMode.VIDEO, num_hands=2)).close()\n"
     )
-    proc = subprocess.run([sys.executable, "-c", code, model_path], capture_output=True, text=True)
+    proc = subprocess.run([sys.executable, "-c", code, face_path, gesture_path],
+                          capture_output=True, text=True)
     if proc.returncode == 0:
         return
     err = (proc.stderr or "") + (proc.stdout or "")
@@ -205,8 +210,8 @@ def build_detectors(model_paths, track=lambda detector: detector):
     face = track(vision.FaceLandmarker.create_from_options(vision.FaceLandmarkerOptions(
         base_options=mp_tasks.BaseOptions(model_asset_path=model_paths["face_landmarker.task"]),
         running_mode=vision.RunningMode.VIDEO, num_faces=1, output_face_blendshapes=True)))
-    hand = track(vision.HandLandmarker.create_from_options(vision.HandLandmarkerOptions(
-        base_options=mp_tasks.BaseOptions(model_asset_path=model_paths["hand_landmarker.task"]),
+    hand = track(vision.GestureRecognizer.create_from_options(vision.GestureRecognizerOptions(
+        base_options=mp_tasks.BaseOptions(model_asset_path=model_paths["gesture_recognizer.task"]),
         running_mode=vision.RunningMode.VIDEO, num_hands=2)))
     pose = track(vision.PoseLandmarker.create_from_options(vision.PoseLandmarkerOptions(
         base_options=mp_tasks.BaseOptions(model_asset_path=model_paths["pose_landmarker_lite.task"]),
@@ -457,7 +462,7 @@ class Face:
 
 
 class Hand:
-    def __init__(self, lms, W, H, world=None):
+    def __init__(self, lms, W, H, world=None, gesture="None", gesture_score=0.0):
         p = np.array([[l.x * W, l.y * H] for l in lms], np.float32)
         self.palm = p[[0, 5, 9, 13, 17]].mean(0)
         self.thumb, self.index, self.middle = p[4], p[8], p[12]
@@ -469,6 +474,8 @@ class Hand:
         # Square to the palm in 3D; None when the detector gave no world
         # landmarks, which leaves this hand unable to shrug. See palm_up().
         self.normal = palm_normal(world)
+        # The trained gesture the recogniser named for this hand, and its score.
+        self.gesture, self.gesture_score = gesture, gesture_score
 
 
 def palm_normal(world):
@@ -514,6 +521,20 @@ def palm_up(hand, centre_x):
     """
     value = palm_up_value(hand, centre_x)
     return value is not None and value < T["palm_up"]
+
+
+def hands_from_result(result, W, H):
+    """Build a Hand per detected hand, with its world landmarks and named gesture."""
+    world = getattr(result, "hand_world_landmarks", None) or []
+    gestures = getattr(result, "gestures", None) or []
+    hands = []
+    for i, lms in enumerate(result.hand_landmarks):
+        top = gestures[i][0] if i < len(gestures) and gestures[i] else None
+        hands.append(Hand(lms, W, H,
+                          world[i] if i < len(world) else None,
+                          top.category_name if top is not None else "None",
+                          top.score if top is not None else 0.0))
+    return hands
 
 
 class Body:
@@ -604,6 +625,11 @@ def decide(face, hands, body, gesture, m):
         if one_each_side and a.open and b.open and palm_up(a, face.nose[0]) and palm_up(b, face.nose[0]):
             return "dont_know", d
 
+    # A named thumbs up is deliberate, so it beats the one-hand geometry and the
+    # arm-raise below; the two-hand shapes above have already had their say.
+    if any(h.gesture == "Thumb_Up" and h.gesture_score >= T["gesture_score"] for h in hands):
+        return "thumbs_up", d
+
     near_head = lambda h: abs(h.palm[0] - face.nose[0]) < 1.3 * fw and h.palm[1] < face.eye_y + 0.3 * face.h
     if elbows_up and all(near_head(h) for h in hands):
         return ("crashing_out" if screaming else "dance"), d
@@ -633,17 +659,19 @@ def draw_hud(img, shown, raw, d, face, hands, body, base):
     g = d.get
     palms = " ".join("--" if v is None else f"{v:+.2f}" for v in (g("palm") or []))
     speeds = " ".join("--" if v is None else f"{v:.2f}" for v in (g("speeds") or []))
+    named = "  ".join(f"{name} {score:.2f}" for name, score in (g("gestures") or []))
     lines = [
         (f"showing: {shown or '-'}   raw: {raw or '-'}   hands: {g('hands', 0)}"
          f"   elbows up: {'Y' if g('elbows_up') else 'n'}", (0, 255, 0)),
         (f"palm {palms or '--'}  up below {T['palm_up']:+.2f}", (0, 255, 0)),
         (f"jaw {g('jaw', 0):.2f} = {g('z_jaw', 0):+.1f}s/{Z['jaw_open']:.0f}   "
          f"gesture {g('gesture', 0):.3f} ({speeds or '--'})", (0, 255, 0)),
+        (f"recognised: {named or '--'}", (0, 255, 0)),
         (("NOT CALIBRATED - generic baseline, everything is harder to trigger. press 'c'"
           if base.generic else
           f"calibrated {base.made} on {base.samples} frames   (s = sigma above your neutral)"),
          (0, 140, 255) if base.generic else (200, 200, 200)),
-        ("keys: q quit  d hud  c recalibrate  1-9 0 = ] test poses", (0, 255, 0)),
+        ("keys: q quit  d hud  c recalibrate  1-9 0 - = ] test poses", (0, 255, 0)),
     ]
     for i, (t, colour) in enumerate(lines):
         y = 24 + 22 * i
@@ -663,7 +691,7 @@ def main(argv=None):
 
         model_paths = ensure_models()
         if not args.skip_check:
-            preflight(model_paths["face_landmarker.task"])
+            preflight(model_paths["face_landmarker.task"], model_paths["gesture_recognizer.task"])
 
         cap = resources.own(open_camera(args.camera, args.size), "release")
         frame = startup_frame(cap)
@@ -675,7 +703,7 @@ def main(argv=None):
         print(f"Camera {args.camera}: {W}x{H}")
 
         clock = Clock()
-        window = "it's giving v2  (q quit, d HUD, c recalibrate, 1-9 0 = ] test)"
+        window = "it's giving v2  (q quit, d HUD, c recalibrate, 1-9 0 - = ] test)"
 
         if args.calibrate:
             face_det = resources.own(vision.FaceLandmarker.create_from_options(vision.FaceLandmarkerOptions(
@@ -703,7 +731,7 @@ def main(argv=None):
         forced, forced_until = None, 0.0
         sm_center, sm_h = np.array([W / 2, H / 2], np.float32), H * 0.45
         sm_brow = H * 0.55
-        print("Running. Focus the preview window: q quit, d HUD, c recalibrate, 1-9 0 = ] test a pose")
+        print("Running. Focus the preview window: q quit, d HUD, c recalibrate, 1-9 0 - = ] test a pose")
 
         while True:
             ok, frame = cap.read()
@@ -718,19 +746,18 @@ def main(argv=None):
             ts = clock.next()
             mp_img = mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
             fr = face_det.detect_for_video(mp_img, ts)
-            hr = hand_det.detect_for_video(mp_img, ts)
+            hr = hand_det.recognize_for_video(mp_img, ts)
             pr = pose_det.detect_for_video(mp_img, ts)
             face = Face(fr.face_landmarks[0], fr.face_blendshapes[0] if fr.face_blendshapes else None, W, H) \
                 if fr.face_landmarks else None
-            world = getattr(hr, "hand_world_landmarks", None) or []
-            hands = [Hand(h, W, H, world[i] if i < len(world) else None)
-                     for i, h in enumerate(hr.hand_landmarks)]
+            hands = hands_from_result(hr, W, H)
             body = Body(pr.pose_landmarks[0], W, H) if pr.pose_landmarks else None
 
             m = measure(face, base) if face is not None else {}
             gesture = motion.update(hands, face)
             raw, dbg = decide(face, hands, body, gesture, m)
             dbg["speeds"] = motion.speeds
+            dbg["gestures"] = [(h.gesture, h.gesture_score) for h in hands]
 
             fired = None
             for p in POSES:

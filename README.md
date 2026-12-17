@@ -18,9 +18,9 @@ python its_giving.py              # preview + virtual camera
 python its_giving.py --no-vcam    # preview only
 ```
 
-Twelve reactions: time out, heart hands, hands over face, crashing out,
+Thirteen reactions: time out, heart hands, hands over face, crashing out,
 dancing, nose pinch, flirty, don't know, gasp, talking to the wall, spinning,
-and a Subway Surfers clip that only its key can show.
+a thumbs up, and a Subway Surfers clip that only its key can show.
 
 There's a second file, `its_giving_v2.py`, which is the same thing with the
 expression thresholds calibrated to *your* face instead of to a number I
@@ -45,7 +45,8 @@ source on Python 3.15. On other platforms, it uses the local C++ toolchain.
 The Python 3.15 stack is verified on Apple Silicon with MediaPipe 1.4.0,
 OpenCV 5.1 and NumPy 2.5. Existing Python 3.11 and 3.12 environments use
 the original dependency stack. MediaPipe model files are bundled and
-downloaded on startup if missing.
+downloaded on startup if missing: the face and pose landmarkers and the hand
+gesture recogniser, which reads the hand landmarks and names a trained gesture.
 
 ---
 
@@ -61,7 +62,7 @@ python its_giving_v2.py
 | `q` | quit |
 | `d` | toggle the HUD |
 | `c` | recalibrate |
-| `1`–`9` `0` `=` `]` | force a reaction on screen: 2 seconds, or one full loop for a key-only one |
+| `1`–`9` `0` `-` `=` `]` | force a reaction on screen: 2 seconds, or one full loop for a key-only one |
 
 ### Where your calibration lives
 
@@ -139,6 +140,7 @@ someone who likes you first.
 | `open_mouth` | `0` | jaw drops |
 | `talking_to_wall` | `=` | both hands in frame, both moving |
 | `spin` | `]` | leave the frame entirely |
+| `thumbs_up` | `-` | one hand in a thumbs up |
 | `subway_surfers` | `9` | key only, no gesture |
 
 Each key forces that reaction on screen, for two seconds or one full loop of a
@@ -200,9 +202,13 @@ For example:
 
 You have `face` (`.nose` `.chin` `.mouth` `.w` `.h`, `.b("jawOpen")` for any
 blendshape), `hands` (`.palm` `.thumb` `.index`, `.open`, `.normal` from the 3D
-world landmarks), `body` (`.elbows_up`), `m` for expressions in sigma, and
-`near(a, b, k)` for "within k face widths" — which is what keeps it working at
-any distance from the camera.
+world landmarks, `.gesture` and `.gesture_score` from the recogniser), `body`
+(`.elbows_up`), `m` for expressions in sigma, and `near(a, b, k)` for "within k
+face widths" — which is what keeps it working at any distance from the camera.
+
+The hand recogniser also names `Closed_Fist`, `Open_Palm`, `Pointing_Up`,
+`Thumb_Down`, `Victory` and `ILoveYou`, each with a score, so one more rule in
+`decide()` is all another trained gesture needs.
 
 **4.** Give it an `ARM` count if it's twitchy, then tune it against the HUD.
 Getting it to fire is easy; the work is *stopping* doing it, doing everything
@@ -228,7 +234,7 @@ seconds. `subway_surfers` is the one to copy.
 Preview keys live in `reaction_keys.py` and are bound to a pose by name, never by
 position in `POSES`. Reordering the list, adding a pose without a key, or
 removing a pose leaves every other key where it was, and a key whose pose is gone
-does nothing when pressed. The tests check the twelve existing bindings.
+does nothing when pressed. The tests check the thirteen existing bindings.
 
 If a new pose never fires, look at where its branch sits in `decide()`, not at
 `POSES`. An earlier branch matching first is the usual cause, and lowering `Z`
@@ -242,7 +248,8 @@ can't fix it.
 camera frame
      |
  1.  MediaPipe    face: 478 landmarks + 52 blendshapes
-                  hands: 2 x 21 points, plus 3D world points
+                  hands: gesture recogniser, 2 x 21 points, 3D world points,
+                         and a named gesture with its score
                   body: shoulders, elbows, wrists
      |
  2.  Measures     face-relative geometry, palm direction in 3D, hand speed
