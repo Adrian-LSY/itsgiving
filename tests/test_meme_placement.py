@@ -189,9 +189,15 @@ def _landmarker(factory):
 
 
 @contextlib.contextmanager
-def running(module, frames, face_result, key, asset, drawn):
-    """Run main() headless; press `key` after the warm-up, then quit."""
+def running(module, frames, face_result, key, asset, drawn, step=0.0, quit_after=0):
+    """Run main() headless; press `key` after the warm-up, then quit.
+
+    `step` advances a fake clock by that many seconds on every monotonic() call,
+    so a two-second window passes in a handful of frames. `quit_after` keeps the
+    loop running that many frames past the press before it quits.
+    """
     calls = {"n": 0}
+    quit_at = WARMUP + 1 + quit_after
 
     def factory(result):
         def make(options):
@@ -203,7 +209,7 @@ def running(module, frames, face_result, key, asset, drawn):
         calls["n"] += 1
         if n == WARMUP:
             return ord(key)
-        if n > WARMUP:
+        if n >= quit_at:
             return ord("q")
         return -1
 
@@ -227,6 +233,14 @@ def running(module, frames, face_result, key, asset, drawn):
             result = face_result if name == "Face" else EMPTY_RESULT
             patch(mock.patch.object(module.vision, name + "Landmarker", _landmarker(factory(result))))
             patch(mock.patch.object(module.vision, name + "LandmarkerOptions", lambda **kwargs: object()))
+        if step:
+            clock = {"t": 1000.0}
+
+            def monotonic():
+                clock["t"] += step
+                return clock["t"]
+
+            patch(mock.patch.object(module.time, "monotonic", monotonic))
         with contextlib.redirect_stdout(io.StringIO()):
             module.main(BASE_ARGV)
         yield

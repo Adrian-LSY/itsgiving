@@ -31,7 +31,7 @@ from mediapipe.tasks.python import vision
 
 from meme_placement import place_meme
 from reaction_assets import load_assets
-from reaction_keys import pose_for_key, show_seconds
+from reaction_keys import KEY_ONLY, pose_for_key, show_seconds
 
 POSES = ["time_out", "heart", "cover_nose", "crashing_out", "dance", "nose_closed", "flirty", "dont_know",
          "open_mouth", "talking_to_wall", "spin", "subway_surfers"]
@@ -728,6 +728,10 @@ def main(argv=None):
             now = time.monotonic()
             if forced and now < forced_until:
                 fired = forced
+            elif forced in KEY_ONLY and shown == forced:
+                # A key-only clip has played its loop: clear it now, with no
+                # hold, unless a gesture took the frame above.
+                hold, forced = 0, None
             if fired:
                 if fired != shown:
                     shown_since = now
