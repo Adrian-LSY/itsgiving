@@ -33,7 +33,6 @@ POSES = ["time_out", "heart", "cover_nose", "crashing_out", "dance", "nose_close
          "open_mouth", "talking_to_wall", "spin"]
 
 HOLD_FRAMES = 10
-PALM_FLAT = 0.8
 ARM = {
     "spin": 15, "talking_to_wall": 6, "dance": 6, "crashing_out": 4, "dont_know": 4,
     "open_mouth": 4,
@@ -41,6 +40,7 @@ ARM = {
 T = dict(
     jaw_open=0.5,
     scream_jaw=0.3,
+    palm_up=-0.55,
     gesture=0.035,
 )
 
@@ -225,7 +225,7 @@ class Face:
 
 
 class Hand:
-    def __init__(self, lms, W, H):
+    def __init__(self, lms, W, H, world=None):
         p = np.array([[l.x * W, l.y * H] for l in lms], np.float32)
         self.palm = p[[0, 5, 9, 13, 17]].mean(0)
         self.thumb, self.index, self.middle = p[4], p[8], p[12]
@@ -234,39 +234,54 @@ class Hand:
         self.vertical = abs(d[1]) > 1.5 * abs(d[0])
         ext = [dist(p[0], p[t]) > 1.2 * dist(p[0], p[t - 2]) for t in (8, 12, 16, 20)]
         self.open = sum(ext) >= 3
-        # A hand pointing away from the lens is seen from above, so its palm
-        # length is foreshortened; an upright one is about as long as it is wide.
-        self.flat = dist(p[0], p[9]) < PALM_FLAT * dist(p[5], p[17])
-        # Twice the signed area of the wrist, index knuckle and little knuckle.
-        # Its sign, together with which hand this is, says which face of the hand
-        # is towards the lens; see palm_up().
-        self.winding = float((p[5][0] - p[0][0]) * (p[17][1] - p[0][1])
-                             - (p[5][1] - p[0][1]) * (p[17][0] - p[0][0]))
+        # Square to the palm in 3D; None when the detector gave no world
+        # landmarks, which leaves this hand unable to shrug. See palm_up().
+        self.normal = palm_normal(world)
+
+
+def palm_normal(world):
+    """Unit normal of the palm plane from world landmarks, or None if unusable.
+
+    MediaPipe's world landmarks are metres with x to the right, y down and z
+    away from the lens, so the cross product of the wrist-to-index-knuckle and
+    wrist-to-little-knuckle vectors is square to the palm. It points out of the
+    palm for a hand on the left of the face and into it for one on the right;
+    the caller's side of the face turns it round. Landmarks too close together
+    to give a direction, which a poor detection can produce, give None.
+    """
+    if world is None:
+        return None
+    w = np.array([[p.x, p.y, p.z] for p in world], np.float32)
+    n = np.cross(w[5] - w[0], w[17] - w[0])
+    length = float(np.linalg.norm(n))
+    return n / length if length > 1e-9 else None
+
+
+def palm_up_value(hand, centre_x):
+    """How far the palm faces down: the y of the normal out of the palm.
+
+    Image y points down, so a negative value means the palm faces up. Passing
+    the hand's side of the face flips the normal to point out of the palm: a
+    hand left of the centre line keeps it, one right of it gets the opposite.
+    Mirroring the frame, which --no-flip skips, reverses the side and the cross
+    product together, so this value comes out the same either way. None when
+    the hand has no usable world landmarks.
+    """
+    if hand.normal is None:
+        return None
+    return float(hand.normal[1]) if hand.palm[0] < centre_x else -float(hand.normal[1])
 
 
 def palm_up(hand, centre_x):
-    """True when a flat hand lies palm to the lens, palms up in a shrug.
+    """True when the hand lies flat with its palm to the sky, as in a shrug.
 
-    The winding says which face of the hand is towards the lens, but its sign
-    depends on which hand it is. Hands in a shrug sit on their own side of the
-    body, so the centre line of the face names the side: a hand to the right of
-    it winds positive when its palm faces up, one to its left winds negative,
-    and the back of the hand is the other way round. Those signs were measured
-    on real MediaPipe landmarks (see the comment above the return), not derived.
-
-    The frame is mirrored before detection, which reverses both the winding and
-    the side, so --no-flip needs no separate case. MediaPipe's handedness label
-    is not used for the same reason: mirroring inverts that label as well, and
-    the direction of the inversion cannot be checked without a live camera.
+    Measured on real poses, for the worse hand of the two, 5th to 95th
+    percentile: shrugs -0.82 to -0.69, talking with the hands -0.46 to -0.12,
+    palms to the lens -0.08 to 0.17, palms down 0.53 to 0.80. The threshold
+    sits in the gap, at T["palm_up"].
     """
-    if not hand.flat or hand.winding == 0:
-        return False
-    right_of_centre = hand.palm[0] >= centre_x
-    # Measured on a real photo of a raised palm through the bundled hand and face models:
-    # the raised right palm, right of the face once the frame is flipped as the
-    # app feeds it, gives a positive winding (and a negative one on the
-    # unflipped frame, where the same hand sits left of the face).
-    return (hand.winding > 0) == right_of_centre
+    value = palm_up_value(hand, centre_x)
+    return value is not None and value < T["palm_up"]
 
 
 class Body:
@@ -314,6 +329,7 @@ def decide(face, hands, body, gesture):
     jaw = face.b("jawOpen")
     elbows_up = bool(body and body.elbows_up)
     d.update(jaw=jaw, gesture=gesture, elbows_up=elbows_up)
+    d["palm"] = [palm_up_value(h, face.nose[0]) for h in hands]
 
     if len(hands) >= 2:
         a, b = hands[0], hands[1]
@@ -330,7 +346,8 @@ def decide(face, hands, body, gesture):
                              and h.palm[1] > face.top[1] - 0.8 * face.h)
         if on_head(a) and on_head(b) and jaw > T["scream_jaw"]:
             return "crashing_out", d
-        if all(h.open and palm_up(h, face.nose[0]) for h in hands):
+        one_each_side = (a.palm[0] < face.nose[0]) != (b.palm[0] < face.nose[0])
+        if one_each_side and a.open and b.open and palm_up(a, face.nose[0]) and palm_up(b, face.nose[0]):
             return "dont_know", d
 
     near_head = lambda h: abs(h.palm[0] - face.nose[0]) < 1.3 * fw and h.palm[1] < face.eye_y + 0.3 * face.h
@@ -359,8 +376,10 @@ def draw_hud(img, shown, raw, d, face, hands, body):
     if body and body.seen:
         for pt in np.vstack([body.shoulders, body.elbows]):
             cv2.circle(img, (int(pt[0]), int(pt[1])), 6, (255, 120, 0), -1)
+    palms = " ".join("--" if v is None else f"{v:+.2f}" for v in (d.get("palm") or []))
     lines = [
         f"showing: {shown or '-'}   raw: {raw or '-'}   hands: {d.get('hands', 0)}   elbows up: {'Y' if d.get('elbows_up') else 'n'}",
+        f"palm {palms or '--'}  up below {T['palm_up']:+.2f}",
         f"jaw {d.get('jaw', 0):.2f}  gesture {d.get('gesture', 0):.3f}",
         "keys: q quit  d hud  1-8 0 = ] test poses",
     ]
@@ -418,7 +437,9 @@ def main(argv=None):
             pr = pose_det.detect_for_video(mp_img, ts)
             face = Face(fr.face_landmarks[0], fr.face_blendshapes[0] if fr.face_blendshapes else None, W, H) \
                 if fr.face_landmarks else None
-            hands = [Hand(h, W, H) for h in hr.hand_landmarks]
+            world = getattr(hr, "hand_world_landmarks", None) or []
+            hands = [Hand(h, W, H, world[i] if i < len(world) else None)
+                     for i, h in enumerate(hr.hand_landmarks)]
             body = Body(pr.pose_landmarks[0], W, H) if pr.pose_landmarks else None
 
             gesture = motion.update(hands, face)

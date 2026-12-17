@@ -135,7 +135,7 @@ someone who likes you first.
 | `dance` | `5` | both hands up behind your head, mouth closed |
 | `nose_closed` | `6` | pinch your nose shut |
 | `flirty` | `7` | one index fingertip on your lips |
-| `dont_know` | `8` | both palms up, elbows out — a shrug |
+| `dont_know` | `8` | both palms up, one hand each side of your face |
 | `open_mouth` | `0` | jaw drops |
 | `talking_to_wall` | `=` | hands in frame, gesturing away |
 | `spin` | `]` | leave the frame entirely |
@@ -198,9 +198,10 @@ For example:
 ```
 
 You have `face` (`.nose` `.chin` `.mouth` `.w` `.h`, `.b("jawOpen")` for any
-blendshape), `hands` (`.palm` `.thumb` `.index`, `.open`), `body`
-(`.elbows_up`), `m` for expressions in sigma, and `near(a, b, k)` for "within k
-face widths" — which is what keeps it working at any distance from the camera.
+blendshape), `hands` (`.palm` `.thumb` `.index`, `.open`, `.normal` from the 3D
+world landmarks), `body` (`.elbows_up`), `m` for expressions in sigma, and
+`near(a, b, k)` for "within k face widths" — which is what keeps it working at
+any distance from the camera.
 
 **4.** Give it an `ARM` count if it's twitchy, then tune it against the HUD.
 Getting it to fire is easy; the work is *stopping* doing it, doing everything
@@ -233,10 +234,10 @@ can't fix it.
 camera frame
      |
  1.  MediaPipe    face: 478 landmarks + 52 blendshapes
-                  hands: 2 x 21 points
+                  hands: 2 x 21 points, plus 3D world points
                   body: shoulders, elbows, wrists
      |
- 2.  Measures     face-relative geometry, hand speed
+ 2.  Measures     face-relative geometry, palm direction in 3D, hand speed
      |
  3.  Baseline     expressions re-expressed in sigma above YOUR neutral face
      |
