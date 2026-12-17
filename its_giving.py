@@ -25,9 +25,10 @@ import mediapipe as mp
 from mediapipe.tasks import python as mp_tasks
 from mediapipe.tasks.python import vision
 
+from reaction_keys import pose_for_key
+
 POSES = ["time_out", "heart", "cover_nose", "crashing_out", "dance", "nose_closed", "flirty", "hand_up",
          "tongue_out", "open_mouth", "disgusted", "talking_to_wall", "suspicious", "spin"]
-TEST_KEYS = "1234567890-=[]"
 
 FACE_SCALE = 2.0
 HOLD_FRAMES = 10
@@ -559,8 +560,10 @@ def main(argv=None):
                 break
             if key == ord("d"):
                 show_hud = not show_hud
-            elif 0 < key < 256 and chr(key) in TEST_KEYS:
-                forced, forced_until = POSES[TEST_KEYS.index(chr(key))], now + 2.0
+            elif 0 < key < 256:
+                pose = pose_for_key(chr(key), POSES)
+                if pose is not None:
+                    forced, forced_until = pose, now + 2.0
     finally:
         resources.close()
         cv2.destroyAllWindows()
