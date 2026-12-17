@@ -13,10 +13,12 @@ Keys:  q quit   d toggle HUD   c recalibrate   1-9 0 - = [ ] force-show a pose
 """
 import argparse
 import json
+import math
 import os
 import platform
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 
@@ -150,6 +152,25 @@ class Clock:
         return self.last
 
 
+def _channels(raw, positive=False):
+    """A dict of usable channel numbers, or None if any entry cannot be used.
+
+    Means must be finite; standard deviations must also be finite and above
+    zero, because a zero sigma would turn any expression into infinity.
+    """
+    if not isinstance(raw, dict):
+        return None
+    out = {}
+    for name, value in raw.items():
+        if not isinstance(name, str) or isinstance(value, bool) \
+                or not isinstance(value, (int, float)) or not math.isfinite(value):
+            return None
+        if positive and value <= 0.0:
+            return None
+        out[name] = float(value)
+    return out
+
+
 class Baseline:
     """Your resting face: a mean and a wobble for every channel."""
 
@@ -174,20 +195,56 @@ class Baseline:
         return self.mean.get("turn_signed", 0.0) if not self.generic else 0.0
 
     def save(self, path):
-        with open(path, "w") as fh:
-            json.dump({"version": CALIB_VERSION, "made": self.made, "samples": self.samples,
-                       "mean": self.mean, "sigma": self.sigma}, fh, indent=1, sort_keys=True)
+        """Write through a temporary file and rename it into place.
+
+        A save that fails at any point leaves the previous calibration on disk
+        untouched, rather than truncating it and stopping halfway.
+        """
+        payload = {"version": CALIB_VERSION, "made": self.made, "samples": self.samples,
+                   "mean": self.mean, "sigma": self.sigma}
+        directory = os.path.dirname(os.path.abspath(path))
+        fd, tmp = tempfile.mkstemp(prefix=".calibration-", suffix=".json", dir=directory)
+        try:
+            with os.fdopen(fd, "w") as fh:
+                json.dump(payload, fh, indent=1, sort_keys=True)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp, path)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
 
     @staticmethod
     def load(path):
+        """Read a saved calibration, falling back to the generic one when unusable.
+
+        Anything that is not a version 1 file with finite means and positive
+        standard deviations is treated as absent, so a damaged or hand-edited
+        file cannot take the whole program down.
+        """
         try:
             with open(path) as fh:
                 data = json.load(fh)
         except (OSError, ValueError):
             return Baseline()
-        if data.get("version") != CALIB_VERSION or not data.get("mean"):
+        if not isinstance(data, dict):
             return Baseline()
-        return Baseline(data["mean"], data.get("sigma", {}), data.get("samples", 0), data.get("made"))
+        version = data.get("version")
+        if isinstance(version, bool) or not isinstance(version, (int, float)) \
+                or version != CALIB_VERSION:
+            return Baseline()
+        mean = _channels(data.get("mean"))
+        sigma = _channels(data.get("sigma", {}), positive=True)
+        if not mean or sigma is None or any(name not in sigma for name in mean):
+            return Baseline()
+        samples = data.get("samples", 0)
+        if not isinstance(samples, int) or isinstance(samples, bool) or samples < 0:
+            samples = 0
+        made = data.get("made")
+        return Baseline(mean, sigma, samples, made if isinstance(made, str) else None)
 
 
 class Collector:
@@ -636,8 +693,12 @@ def main():
             cv2.destroyAllWindows()
         if new is None:
             sys.exit(1)
-        new.save(calib_path)
-        print(f"Saved {CALIB_FILE}. Now run:  python {os.path.basename(__file__)}")
+        try:
+            new.save(calib_path)
+        except OSError as e:
+            print(f"Could not save {CALIB_FILE} ({e}). Any earlier calibration is untouched.")
+        else:
+            print(f"Saved {CALIB_FILE}. Now run:  python {os.path.basename(__file__)}")
         return
 
     print("Assets:")
@@ -735,8 +796,12 @@ def main():
                 new = run_calibration(cap, face_det, clock, args, W, H, window)
                 if new is not None:
                     base = new
-                    base.save(calib_path)
-                    print(f"Saved {CALIB_FILE}.")
+                    try:
+                        base.save(calib_path)
+                        print(f"Saved {CALIB_FILE}.")
+                    except OSError as e:
+                        print(f"Could not save {CALIB_FILE} ({e}). "
+                              "This session uses the new baseline; the saved file is untouched.")
                 motion, shown, hold = Motion(), None, 0
                 arm = {p: 0 for p in POSES}
             elif 0 < key < 256 and chr(key) in TEST_KEYS:

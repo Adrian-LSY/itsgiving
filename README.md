@@ -62,6 +62,38 @@ python its_giving_v2.py
 | `c` | recalibrate |
 | `1`–`9` `0` `-` `=` `[` `]` | force a reaction on screen for 2 seconds |
 
+### Where your calibration lives
+
+`--calibrate` writes `calibration.json` next to the script. It is your face, so
+it stays on your machine: the file is ignored by git and is not part of the
+repository. Pressing `c` during a run recalibrates and replaces it.
+
+A save is written to a temporary file and renamed into place, so a write that
+fails leaves the calibration you already had intact. If the file is missing,
+damaged, or holds values v2 cannot use, v2 says so and runs on the generic
+baseline rather than failing; run `--calibrate` again to replace it.
+
+### Upgrading with a calibration you already have
+
+Older versions shipped a `calibration.json` in the repository. That file was
+never yours — it was generated data that happened to be committed — and it is
+no longer tracked. Your own calibration is untouched by that, but a checkout
+that has one should carry it across the update:
+
+```bash
+cp calibration.json calibration.json.bak   # your baseline, kept
+git pull
+mv calibration.json.bak calibration.json   # now untracked and ignored
+```
+
+If `git pull` stops with "Your local changes to the following files would be
+overwritten", that is git protecting the file you calibrated: copy it aside as
+above, pull, then move it back. A `calibration.json` you have not touched since
+cloning is the shipped one, and losing it costs nothing.
+
+The file format has not changed, so a calibration saved by an earlier version
+still loads.
+
 ---
 
 ## Using it in meetings
@@ -241,11 +273,14 @@ nose scrunch            z +19.3           z  +5.5        both fire
 ```
 its_giving_v2.py   the calibrated version — the one to use
 its_giving.py      v1: same poses, fixed thresholds
-calibration.json   your neutral face (made by --calibrate, gitignored)
 requirements.txt   pinned on purpose — read the comments before changing them
+tests/             headless tests for calibration storage
 assets/            the memes, named after their pose
 models/            MediaPipe .task files (downloaded on first run)
 ```
+
+`calibration.json` appears beside the scripts once you run `--calibrate`. It is
+yours, it stays local, and git ignores it.
 
 Inside the file: `POSES` / `Z` / `FLOOR` / `ARM` is the tuning block,
 `Baseline` and `run_calibration()` are the seven-second sit-still, `measure()`
