@@ -18,9 +18,9 @@ python its_giving.py              # preview + virtual camera
 python its_giving.py --no-vcam    # preview only
 ```
 
-Eleven reactions: time out, heart hands, hands over face, crashing out,
-dancing, nose pinch, flirty, don't know, gasp, talking to the wall, and
-spinning.
+Twelve reactions: time out, heart hands, hands over face, crashing out,
+dancing, nose pinch, flirty, don't know, gasp, talking to the wall, spinning,
+and a Subway Surfers clip that only its key can show.
 
 There's a second file, `its_giving_v2.py`, which is the same thing with the
 expression thresholds calibrated to *your* face instead of to a number I
@@ -61,7 +61,7 @@ python its_giving_v2.py
 | `q` | quit |
 | `d` | toggle the HUD |
 | `c` | recalibrate |
-| `1`–`8` `0` `=` `]` | force a reaction on screen for 2 seconds |
+| `1`–`9` `0` `=` `]` | force a reaction on screen: 2 seconds, or one full loop for a key-only one |
 
 ### Where your calibration lives
 
@@ -139,9 +139,10 @@ someone who likes you first.
 | `open_mouth` | `0` | jaw drops |
 | `talking_to_wall` | `=` | hands in frame, gesturing away |
 | `spin` | `]` | leave the frame entirely |
+| `subway_surfers` | `9` | key only, no gesture |
 
-Each key forces that reaction on screen for two seconds, which is the quickest
-way to check a meme sits right.
+Each key forces that reaction on screen, for two seconds or one full loop of a
+key-only clip, which is the quickest way to check a meme sits right.
 
 Assets live in `assets/`, named after the pose — `heart.jpeg`, `spin.gif`.
 Swap in your own by dropping a file with the right name; JPEG, PNG and animated
@@ -215,12 +216,19 @@ you can't see.
 no entry has no force-show key and otherwise behaves normally, so you only need
 this if you want to try the meme without performing the pose.
 
+### A reaction only a key can show
+
+Put the pose in `POSES` and give it a key in `reaction_keys.py`, then add its
+name to `KEY_ONLY` there. Leave `decide()` and `ARM` alone: no gesture can set
+it off, and a press shows one full loop of its image, at least the usual two
+seconds. `subway_surfers` is the one to copy.
+
 ### Two gotchas
 
 Preview keys live in `reaction_keys.py` and are bound to a pose by name, never by
 position in `POSES`. Reordering the list, adding a pose without a key, or
 removing a pose leaves every other key where it was, and a key whose pose is gone
-does nothing when pressed. The tests check the eleven existing bindings.
+does nothing when pressed. The tests check the twelve existing bindings.
 
 If a new pose never fires, look at where its branch sits in `decide()`, not at
 `POSES`. An earlier branch matching first is the usual cause, and lowering `Z`

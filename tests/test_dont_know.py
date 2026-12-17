@@ -24,6 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import its_giving
 import its_giving_v2
+from reaction_keys import KEY_ONLY
 
 PROGRAMS = (its_giving, its_giving_v2)
 
@@ -230,49 +231,92 @@ class DontKnowTest(unittest.TestCase):
                 self.assertLessEqual(program.ARM["dont_know"], 6)
 
 
+def time_out_hands():
+    """One flat hand on top, one vertical underneath."""
+    under = make_hand((380, 470), (0, -1, 0), (0.9, 0.0, -0.3), right_side=True,
+                      width=40.0, palm_ratio=1.05)
+    top = make_hand((330, 400), (1, 0, 0), (0.6, 0.7, 0.4), right_side=True,
+                    width=40.0, palm_ratio=1.0)
+    return [top, under]
+
+
+def heart_hands():
+    """Index tips together and thumb tips together."""
+    left = make_hand((280, 480), (0, -1, 0), (0.9, 0.2, -0.4), right_side=False,
+                     width=40.0, palm_ratio=1.05, overrides={8: (310, 380), 4: (315, 420)})
+    right = make_hand((360, 480), (0, -1, 0), (-0.9, 0.2, -0.4), right_side=True,
+                      width=40.0, palm_ratio=1.05, overrides={8: (330, 380), 4: (325, 420)})
+    return [left, right]
+
+
+def cover_nose_hands():
+    """Both palms over the nose and mouth."""
+    left = make_hand((280, 380), (0, -1, 0), (0.9, 0.1, 0.3), right_side=False, width=40.0,
+                     overrides={0: (280, 400), 5: (295, 375), 9: (280, 370), 13: (265, 375),
+                                17: (250, 380)})
+    right = make_hand((360, 380), (0, -1, 0), (-0.9, 0.1, 0.3), right_side=True, width=40.0,
+                      overrides={0: (360, 400), 5: (345, 375), 9: (360, 370), 13: (375, 375),
+                                 17: (390, 380)})
+    return [left, right]
+
+
+def crashing_out_hands():
+    """Both hands to the head, for use with the mouth open."""
+    left = make_hand((280, 260), (0, -1, 0), (0.8, 0.1, -0.5), right_side=False, width=40.0,
+                     overrides={0: (290, 250), 5: (285, 230), 9: (280, 220), 13: (275, 230),
+                                17: (270, 250)})
+    right = make_hand((360, 260), (0, -1, 0), (-0.8, 0.1, -0.5), right_side=True, width=40.0,
+                      overrides={0: (350, 250), 5: (355, 230), 9: (360, 220), 13: (365, 230),
+                                 17: (370, 250)})
+    return [left, right]
+
+
 class OtherTwoHandGesturesTest(unittest.TestCase):
 
     def test_time_out_still_wins(self):
-        under = make_hand((380, 470), (0, -1, 0), (0.9, 0.0, -0.3), right_side=True,
-                          width=40.0, palm_ratio=1.05)
-        top = make_hand((330, 400), (1, 0, 0), (0.6, 0.7, 0.4), right_side=True,
-                        width=40.0, palm_ratio=1.0)
         for program in PROGRAMS:
             with self.subTest(program=program.__name__):
-                self.assertEqual(verdict(program, FakeFace(), [top, under]), "time_out")
+                self.assertEqual(verdict(program, FakeFace(), time_out_hands()), "time_out")
 
     def test_heart_still_wins(self):
-        left = make_hand((280, 480), (0, -1, 0), (0.9, 0.2, -0.4), right_side=False,
-                         width=40.0, palm_ratio=1.05, overrides={8: (310, 380), 4: (315, 420)})
-        right = make_hand((360, 480), (0, -1, 0), (-0.9, 0.2, -0.4), right_side=True,
-                          width=40.0, palm_ratio=1.05, overrides={8: (330, 380), 4: (325, 420)})
         for program in PROGRAMS:
             with self.subTest(program=program.__name__):
-                self.assertEqual(verdict(program, FakeFace(), [left, right]), "heart")
+                self.assertEqual(verdict(program, FakeFace(), heart_hands()), "heart")
 
     def test_cover_nose_still_wins(self):
-        left = make_hand((280, 380), (0, -1, 0), (0.9, 0.1, 0.3), right_side=False, width=40.0,
-                         overrides={0: (280, 400), 5: (295, 375), 9: (280, 370), 13: (265, 375),
-                                    17: (250, 380)})
-        right = make_hand((360, 380), (0, -1, 0), (-0.9, 0.1, 0.3), right_side=True, width=40.0,
-                          overrides={0: (360, 400), 5: (345, 375), 9: (360, 370), 13: (375, 375),
-                                     17: (390, 380)})
         for program in PROGRAMS:
             with self.subTest(program=program.__name__):
-                self.assertEqual(verdict(program, FakeFace(), [left, right]), "cover_nose")
+                self.assertEqual(verdict(program, FakeFace(), cover_nose_hands()), "cover_nose")
 
     def test_crashing_out_still_wins(self):
-        left = make_hand((280, 260), (0, -1, 0), (0.8, 0.1, -0.5), right_side=False, width=40.0,
-                         overrides={0: (290, 250), 5: (285, 230), 9: (280, 220), 13: (275, 230),
-                                    17: (270, 250)})
-        right = make_hand((360, 260), (0, -1, 0), (-0.8, 0.1, -0.5), right_side=True, width=40.0,
-                          overrides={0: (350, 250), 5: (355, 230), 9: (360, 220), 13: (365, 230),
-                                     17: (370, 250)})
         for program in PROGRAMS:
             with self.subTest(program=program.__name__):
-                face = FakeFace(jaw=0.6)
-                m = {"jaw": 0.6, "z_jaw": 9.0}
-                self.assertEqual(verdict(program, face, [left, right], m=m), "crashing_out")
+                self.assertEqual(verdict(program, FakeFace(jaw=0.6), crashing_out_hands(),
+                                         m={"jaw": 0.6, "z_jaw": 9.0}), "crashing_out")
+
+
+class KeyOnlyReactionTest(unittest.TestCase):
+    """A key-only reaction has no gesture, so no fixture may select one."""
+
+    def test_no_gesture_returns_a_key_only_reaction(self):
+        scenes = {
+            "shrug": pose_hands("shrug"),
+            "talking": pose_hands("talking"),
+            "palms_to_lens": pose_hands("palms_to_lens"),
+            "palms_down": pose_hands("palms_down"),
+            "time_out": time_out_hands(),
+            "heart": heart_hands(),
+            "cover_nose": cover_nose_hands(),
+            "crashing_out": crashing_out_hands(),
+        }
+        for program in PROGRAMS:
+            with self.subTest(program=program.__name__):
+                for name, hands in scenes.items():
+                    with self.subTest(scene=name):
+                        self.assertNotIn(verdict(program, FakeFace(), hands, gesture=0.5), KEY_ONLY)
+                for face, m in ((FakeFace(), None),
+                                (FakeFace(jaw=0.6), {"jaw": 0.6, "z_jaw": 9.0})):
+                    self.assertNotIn(verdict(program, face, [], gesture=0.0, m=m), KEY_ONLY)
 
 
 class PalmNormalTest(unittest.TestCase):
